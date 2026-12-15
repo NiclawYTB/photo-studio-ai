@@ -46,7 +46,7 @@ export default async function handler(req, res) {
     credits = amount_eur * CREDITS_PER_EURO;
     label = `Pack ${amount_eur}€`;
   } else {
-    const packDef = PACKS[pack];
+    const packDef = typeof pack === 'string' && Object.hasOwn(PACKS, pack) ? PACKS[pack] : null;
     if (!packDef || amount_eur !== undefined) {
       return res.status(400).json({ error: 'Pack invalide' });
     }
