@@ -63,7 +63,8 @@ export default async function handler(req, res) {
     console.error('[api/credits/buy] NEXT_PUBLIC_URL is missing or invalid');
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
-  if (parsedAppUrl.protocol !== 'https:' && parsedAppUrl.hostname !== 'localhost') {
+  const isLocalHttp = parsedAppUrl.protocol === 'http:' && parsedAppUrl.hostname === 'localhost';
+  if ((parsedAppUrl.protocol !== 'https:' && !isLocalHttp) || parsedAppUrl.username || parsedAppUrl.password) {
     return res.status(503).json({ error: 'Configuration de paiement invalide' });
   }
 
