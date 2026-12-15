@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
+import { getStripePack } from '../../../lib/stripePacks';
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -24,20 +25,9 @@ async function getRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-function expectedPack(packId) {
-  if (packId === '1') return { amount: 100, credits: 5 };
-  if (packId === '5') return { amount: 500, credits: 25 };
-  if (packId === '10') return { amount: 1000, credits: 50 };
-  const match = typeof packId === 'string' && packId.match(/^custom_([1-9][0-9]{0,2})$/);
-  if (!match) return null;
-  const euros = Number(match[1]);
-  if (euros < 1 || euros > 100) return null;
-  return { amount: euros * 100, credits: euros * 5 };
-}
-
 function validatePaidSession(session) {
   const userId = session.metadata?.user_id;
-  const pack = expectedPack(session.metadata?.pack);
+  const pack = getStripePack(session.metadata?.pack);
   const metadataCredits = Number(session.metadata?.credits);
   if (
     session.object !== 'checkout.session' ||
@@ -170,6 +160,6 @@ export default async function handler(req, res) {
       code: error?.code || 'PROCESSING_ERROR',
       message: error?.message || 'unknown error',
     }));
-    return res.status(500).json({ error: 'Traitement du webhook impossible' });
+    return res.status(error?.code === 'INVALID_PAID_SESSION' ? 400 : 500).json({ error: 'Traitement du webhook impossible' });
   }
 }
