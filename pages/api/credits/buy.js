@@ -69,8 +69,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const successUrl = new URL('/success-credits', parsedAppUrl);
-    successUrl.searchParams.set('credits', String(credits));
+    const successUrl = `${parsedAppUrl.origin}/success-credits?session_id={CHECKOUT_SESSION_ID}`;
 
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -93,7 +92,7 @@ export default async function handler(req, res) {
         expected_amount: String(amount),
       },
       customer_email: user.email,
-      success_url: successUrl.toString(),
+      success_url: successUrl,
       cancel_url: new URL('/buy', parsedAppUrl).toString(),
     });
 
