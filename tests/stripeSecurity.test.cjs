@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { expectedPayment, validatePaidCheckoutSession } = require('../lib/stripeSecurity.cjs');
+const { expectedPayment, isOwnedCheckoutSession, validatePaidCheckoutSession } = require('../lib/stripeSecurity.cjs');
 
 const USER_ID = '123e4567-e89b-42d3-a456-426614174000';
 
@@ -71,4 +71,13 @@ test('legacy pending checkout sessions without expected_amount remain valid when
     userId: USER_ID,
     credits: 25,
   });
+});
+
+test('payment status lookup is bound to the authenticated account and Stripe mode', () => {
+  const checkout = session();
+  assert.equal(isOwnedCheckoutSession(checkout, USER_ID, false), true);
+  assert.equal(isOwnedCheckoutSession(checkout, '123e4567-e89b-42d3-a456-426614174001', false), false);
+  assert.equal(isOwnedCheckoutSession(checkout, USER_ID, true), false);
+  assert.equal(isOwnedCheckoutSession({ ...checkout, client_reference_id: 'another-user' }, USER_ID, false), false);
+  assert.equal(isOwnedCheckoutSession({ ...checkout, object: 'payment_intent' }, USER_ID, false), false);
 });
