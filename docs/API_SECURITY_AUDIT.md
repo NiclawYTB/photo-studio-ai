@@ -41,6 +41,7 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 - Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership-scoped update, and 404 when no owned generation matches.
 - Hardened `POST /api/generate`: JPEG data URL and binary signature validation, 10 MiB decoded-image limit, strict request keys/selections validation, sanitized provider errors, and refund/cancel attempts when generation persistence fails.
 - Hardened Stripe checkout creation and webhook processing: server-derived pack prices, strict payload validation, payment-status/currency/amount/metadata checks, bounded raw webhook body, and preserved support for already-created checkout sessions.
+- Updated `pages/success.js` to send the Supabase access token during status polling and to handle non-2xx/malformed status responses without breaking the generation flow.
 - Added `.env.example` with empty placeholders and `.gitignore` rules for local secrets/build output.
 - Provider/database details are logged server-side rather than returned in public API error messages.
 
