@@ -140,4 +140,4 @@ async function handler(req, res) {
 }
 
 
-export default withApiHandler(handler, { route: '/api/generate.js' });
+export default withApiHandler(handler, { route: '/api/generate' });
