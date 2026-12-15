@@ -1,6 +1,12 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import { resolveStripePack } from '../../../lib/stripePacks';
+
+mport Stripe from 'stripe';
+import { supabaseAdmin } from '../../../lib/supabase';
+import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import { resolveStripePack } from '../../../lib/stripePacks';
 
 const PACKS = Object.freeze({
   '1': { credits: 5, amount: 100 },
@@ -12,21 +18,6 @@ const CUSTOM_MAX_EUR = 100;
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
-
-function getPack(body) {
-  if (body.pack === 'custom') {
-    if (!Number.isSafeInteger(body.amount_eur) ||
-        body.amount_eur < CUSTOM_MIN_EUR || body.amount_eur > CUSTOM_MAX_EUR) return null;
-    return {
-      id: `custom_${body.amount_eur}`,
-      credits: body.amount_eur * 5,
-      amount: body.amount_eur * 100,
-    };
-  }
-  if (typeof body.pack !== 'string' || !Object.prototype.hasOwnProperty.call(PACKS, body.pack)) return null;
-  if (body.amount_eur !== undefined) return null;
-  return { id: body.pack, ...PACKS[body.pack] };
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -45,7 +36,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Requête invalide' });
   }
 
-  const pack = getPack(body);
+  const pack = resolveStripePack(body);
   if (!pack) return res.status(400).json({ error: 'Pack ou montant invalide' });
 
   const idempotencyKey = req.headers['idempotency-key'];
@@ -90,7 +81,7 @@ export default async function handler(req, res) {
       payment_intent_data: {
         metadata: { user_id: user.id, pack: pack.id },
       },
-      success_url: new URL('/success-credits?session_id={CHECKOUT_SESSION_ID}', appUrl).toString(),
+      success_url: `${appUrl.origin}/success-credits?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: new URL('/buy?cancelled=1', appUrl).toString(),
     }, {
       idempotencyKey: `checkout:${user.id}:${idempotencyKey}`,
