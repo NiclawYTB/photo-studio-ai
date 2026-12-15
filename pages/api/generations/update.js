@@ -1,8 +1,6 @@
 import { supabaseAdmin } from '../../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
-
-const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
-const ALLOWED_IMAGE_HOSTS = new Set(['replicate.delivery']);
+import apiValidation from '../../../lib/apiValidation.cjs';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -31,26 +29,14 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Données de génération invalides' });
   }
 
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(image_url);
-  } catch {
-    return res.status(400).json({ error: 'URL image invalide' });
-  }
-
-  if (
-    parsedUrl.protocol !== 'https:' ||
-    !ALLOWED_IMAGE_HOSTS.has(parsedUrl.hostname) ||
-    parsedUrl.username ||
-    parsedUrl.password
-  ) {
-    return res.status(400).json({ error: 'Hôte image non autorisé' });
+  if (!apiValidation.validateReplicateImageUrl(image_url)) {
+    return res.status(400).json({ error: 'URL image non autorisée' });
   }
 
   try {
     const { data, error } = await supabaseAdmin
       .from('generations')
-      .update({ image_url: parsedUrl.toString() })
+      .update({ image_url })
       .eq('prediction_id', prediction_id)
       .eq('user_id', user.id)
       .select('id')
