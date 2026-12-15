@@ -12,6 +12,20 @@ export const config = {
   api: { bodyParser: { sizeLimit: '15mb' } },
 };
 
+async function refundCredit(userId, context) {
+  try {
+    const { error } = await supabaseAdmin.rpc('add_credits', { uid: userId, amount: 1 });
+    if (error) {
+      console.error(`[api/generate] Credit refund failed (${context}):`, error.message);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error(`[api/generate] Credit refund exception (${context}):`, error?.message || 'unknown error');
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
@@ -66,9 +80,8 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[api/generate] Replicate create failed:', error?.message || 'unknown error');
-    const { error: refundError } = await supabaseAdmin.rpc('add_credits', { uid: user.id, amount: 1 });
-    if (refundError) {
-      console.error('[api/generate] Credit refund failed:', refundError.message);
+    const refunded = await refundCredit(user.id, 'Replicate failure');
+    if (!refunded) {
       return res.status(500).json({ error: 'Génération impossible. Contacte le support pour vérifier ton solde.' });
     }
     return res.status(502).json({ error: 'Le service de génération est temporairement indisponible' });
@@ -89,10 +102,7 @@ export default async function handler(req, res) {
     } catch (cancelError) {
       console.error('[api/generate] Prediction cancellation failed:', cancelError?.message || 'unknown error');
     }
-    const { error: refundError } = await supabaseAdmin.rpc('add_credits', { uid: user.id, amount: 1 });
-    if (refundError) {
-      console.error('[api/generate] Credit refund after persistence failure failed:', refundError.message);
-    }
+    await refundCredit(user.id, 'generation persistence failure');
     return res.status(500).json({ error: 'Impossible d’enregistrer la génération' });
   }
 
