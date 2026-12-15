@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { ApiError, ERROR_DEFINITIONS, normalizeError, toErrorResponse } = require('../lib/apiErrors');
 const { legacyErrorCode, withApiHandler } = require('../lib/apiHandler');
 const { redact } = require('../lib/logger');
+const { getApiErrorMessage } = require('../lib/apiClient');
 
 test('catalogue has valid statuses, severities and public messages', () => {
   for (const [code, item] of Object.entries(ERROR_DEFINITIONS)) {
@@ -81,4 +82,11 @@ test('logger redacts credentials, payment data, personal data, URLs and image pa
   for (const secret of ['abc123', 'sk_live_secret', 'sb_secret_abc', 'arbitrary-secret-value', 'another-sensitive-value', 'private-image', 'person@example.com', '4242 4242 4242 4242', 'cs_secret']) {
     assert.equal(output.includes(secret), false, secret);
   }
+});
+
+test('frontend error helper supports both legacy and structured API errors', () => {
+  assert.equal(getApiErrorMessage({ error: 'Ancien message' }), 'Ancien message');
+  assert.equal(getApiErrorMessage({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Message structuré' } }), 'Message structuré');
+  assert.equal(getApiErrorMessage({}), 'Une erreur est survenue.');
+  assert.equal(getApiErrorMessage(null, 'Fallback'), 'Fallback');
 });
