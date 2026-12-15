@@ -30,10 +30,10 @@ alter table public.generations
 
 do $pr2$
 begin
-  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_status_check') then
+  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_status_check' and conrelid = 'public.generations'::regclass) then
     alter table public.generations add constraint generations_pr2_status_check check (status in ('pending','processing','succeeded','failed','refunded'));
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_billing_status_check') then
+  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_billing_status_check' and conrelid = 'public.generations'::regclass) then
     alter table public.generations add constraint generations_pr2_billing_status_check check (billing_status in ('not_charged','charged','refund_pending','refunded'));
   end if;
 end;
@@ -73,6 +73,9 @@ begin
   if p_user_id is null or p_generation_id is null then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
+
+  -- Serialize retries that reuse the same generation UUID before checking the ledger.
+  perform pg_advisory_xact_lock(hashtextextended(p_generation_id::text, 0));
 
   -- Idempotent retry: an existing reservation must not charge again.
   if exists (select 1 from public.credit_transactions
