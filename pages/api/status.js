@@ -29,7 +29,7 @@ export default async function handler(req, res) {
     // Ownership is established in our database before contacting Replicate.
     const { data: owned, error: ownershipError } = await supabaseAdmin
       .from('generations')
-      .select('prediction_id')
+      .select('prediction_id, user_id')
       .eq('user_id', user.id)
       .in('prediction_id', ids);
 
@@ -38,14 +38,20 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Impossible de vérifier les générations' });
     }
 
-    const ownedIds = new Set((owned || []).map((row) => row.prediction_id));
+    // Verify ownership again in application code, not only in the query filter.
     // Do not reveal whether an unknown ID exists for another account.
-    if (ownedIds.size !== ids.length || ids.some((id) => !ownedIds.has(id))) {
+    if (!apiValidation.arePredictionIdsOwnedByUser(owned || [], ids, user.id)) {
       return res.status(404).json({ error: 'Une ou plusieurs générations sont introuvables' });
     }
 
     const predictions = await Promise.all(
-      ids.map((id) => replicate.predictions.get(id))
+      ids.map(async (id) => {
+        const prediction = await replicate.predictions.get(id);
+        if (!apiValidation.matchesPredictionId(id, prediction)) {
+          throw new Error('Replicate returned an unexpected prediction identifier');
+        }
+        return prediction;
+      })
     );
 
     return res.status(200).json({
