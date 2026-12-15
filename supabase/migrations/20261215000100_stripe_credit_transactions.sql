@@ -83,6 +83,7 @@ as $$
 declare
   payment public.stripe_credit_payments%rowtype;
   revoked integer := 0;
+  current_balance integer := 0;
 begin
   if p_session_id is null or p_event_id is null or p_event_id = '' then
     raise exception 'Invalid Stripe refund parameters' using errcode = '22023';
@@ -110,14 +111,19 @@ begin
     return jsonb_build_object('partial', true, 'credits_revoked', 0);
   end if;
 
-  update public.profiles
-     set credits = greatest(coalesce(credits, 0) - payment.credits, 0)
+  select coalesce(credits, 0) into current_balance
+    from public.profiles
    where id = payment.user_id
-   returning payment.credits - greatest(coalesce(credits, 0), 0) into revoked;
+   for update;
 
   if not found then
     raise exception 'Profile not found for Stripe refund' using errcode = 'P0002';
   end if;
+
+  revoked := least(payment.credits, greatest(current_balance, 0));
+  update public.profiles
+     set credits = greatest(current_balance - payment.credits, 0)
+   where id = payment.user_id;
 
   update public.stripe_credit_payments
      set status = 'refunded',
