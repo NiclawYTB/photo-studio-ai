@@ -72,4 +72,4 @@ async function handler(req, res) {
 }
 
 
-export default withApiHandler(handler, { route: '/api/generations/update.js' });
+export default withApiHandler(handler, { route: '/api/generations/update' });
