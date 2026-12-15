@@ -21,7 +21,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (profileError) {
-      console.error('[api/me] Profile lookup failed:', profileError.message);
+      console.error('[api/me] Profile lookup failed:', profileError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de récupérer le profil' });
     }
     if (!profile) {
@@ -36,13 +36,13 @@ export default async function handler(req, res) {
       .limit(24);
 
     if (generationsError) {
-      console.error('[api/me] Generations lookup failed:', generationsError.message);
+      console.error('[api/me] Generations lookup failed:', generationsError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de récupérer les générations' });
     }
 
     return res.status(200).json({ ...profile, generations: generations || [] });
   } catch (error) {
-    console.error('[api/me] Unexpected error:', error?.message || 'unknown error');
+    console.error('[api/me] Unexpected error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
