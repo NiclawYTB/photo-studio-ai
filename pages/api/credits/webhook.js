@@ -76,14 +76,15 @@ export default async function handler(req, res) {
   const metadataAmount = Number(session.metadata?.expected_amount);
 
   if (
+    session.mode !== 'payment' ||
     session.payment_status !== 'paid' ||
     session.currency !== 'eur' ||
     !USER_ID_PATTERN.test(userId || '') ||
     !expected ||
     !Number.isSafeInteger(metadataCredits) ||
-    !Number.isSafeInteger(metadataAmount) ||
     metadataCredits !== expected.credits ||
-    (session.metadata?.expected_amount !== undefined && metadataAmount !== expected.amount) ||
+    (session.metadata?.expected_amount !== undefined &&
+      (!Number.isSafeInteger(metadataAmount) || metadataAmount !== expected.amount)) ||
     session.amount_total !== expected.amount
   ) {
     console.error('[api/credits/webhook] Completed checkout failed payment metadata validation');
@@ -91,31 +92,26 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { error: duplicateError } = await supabaseAdmin
-      .from('processed_payments')
-      .insert({ session_id: session.id });
-
-    if (duplicateError) {
-      if (duplicateError.code === '23505') {
-        return res.status(200).json({ received: true, duplicate: true });
+    const { data: granted, error: grantError } = await supabaseAdmin.rpc(
+      'grant_credits_for_payment',
+      {
+        p_session_id: session.id,
+        p_user_id: userId,
+        p_amount: expected.credits,
       }
-      console.error('[api/credits/webhook] Idempotency insert failed:', duplicateError.message);
+    );
+
+    if (grantError) {
+      console.error('[api/credits/webhook] Atomic credit grant failed:', grantError.message);
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
-    const { error: creditError } = await supabaseAdmin
-      .rpc('add_credits', { uid: userId, amount: expected.credits });
-
-    if (creditError) {
-      console.error('[api/credits/webhook] Credit grant failed:', creditError.message);
-      const { error: rollbackError } = await supabaseAdmin
-        .from('processed_payments')
-        .delete()
-        .eq('session_id', session.id);
-      if (rollbackError) {
-        console.error('[api/credits/webhook] Idempotency rollback failed:', rollbackError.message);
-      }
-      return res.status(500).json({ error: 'Impossible de créditer le compte' });
+    if (granted === false) {
+      return res.status(200).json({ received: true, duplicate: true });
+    }
+    if (granted !== true) {
+      console.error('[api/credits/webhook] Atomic credit grant returned an invalid result');
+      return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
     return res.status(200).json({ received: true });
