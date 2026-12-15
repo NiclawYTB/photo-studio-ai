@@ -1,6 +1,11 @@
+import Replicate from 'replicate';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 import apiValidation from '../../../lib/apiValidation.cjs';
+
+const replicate = process.env.REPLICATE_API_TOKEN
+  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
+  : null;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -10,7 +15,7 @@ export default async function handler(req, res) {
 
   if (!(await enforceRateLimit(res, user, 'generation_update', 30, 60))) return;
 
-  if (!supabaseAdmin) {
+  if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
@@ -34,6 +39,27 @@ export default async function handler(req, res) {
   }
 
   try {
+    const { data: ownedGeneration, error: ownershipError } = await supabaseAdmin
+      .from('generations')
+      .select('id')
+      .eq('prediction_id', prediction_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (ownershipError) {
+      console.error('[api/generations/update] Ownership lookup failed:', ownershipError.message);
+      return res.status(500).json({ error: 'Impossible de vérifier la génération' });
+    }
+    if (!ownedGeneration) {
+      return res.status(404).json({ error: 'Génération introuvable' });
+    }
+
+    const prediction = await replicate.predictions.get(prediction_id);
+    const outputs = Array.isArray(prediction.output) ? prediction.output : [prediction.output];
+    if (!outputs.includes(image_url)) {
+      return res.status(400).json({ error: 'Cette image ne correspond pas à la génération' });
+    }
+
     const { data, error } = await supabaseAdmin
       .from('generations')
       .update({ image_url })
