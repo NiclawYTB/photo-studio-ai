@@ -30,7 +30,7 @@ export default async function handler(req, res) {
       .eq('session_id', session.id)
       .maybeSingle();
     if (error) {
-      console.error('[stripe.status] Payment lookup failed:', error.message);
+      console.error('[stripe.status] Payment lookup failed:', error.code || 'DATABASE_ERROR');
       return res.status(500).json({ error: 'Impossible de vérifier le paiement' });
     }
 
@@ -49,7 +49,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ status: 'pending', credits: null });
   } catch (error) {
     if (error?.statusCode === 404) return res.status(404).json({ error: 'Session de paiement introuvable' });
-    console.error('[stripe.status] Stripe session lookup failed:', error?.message || 'unknown error');
+    console.error('[stripe.status] Stripe session lookup failed:', error?.type || error?.code || 'STRIPE_ERROR');
     return res.status(502).json({ error: 'Vérification du paiement temporairement impossible' });
   }
 }
