@@ -62,7 +62,7 @@ begin
   if not exists (
     select 1
     from pg_index i
-    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
     where i.indrelid = 'public.processed_payments'::regclass
       and i.indisunique and i.indisvalid and i.indpred is null
       and i.indnkeyatts = 1 and a.attname = 'session_id'
