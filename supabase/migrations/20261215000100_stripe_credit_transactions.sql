@@ -43,7 +43,7 @@ begin
      or p_user_id is null
      or p_credits is null or p_credits <= 0
      or p_amount is null or p_amount <= 0
-     or p_currency <> 'eur' then
+     or p_currency is distinct from 'eur' then
     raise exception 'Invalid Stripe checkout parameters' using errcode = '22023';
   end if;
 
