@@ -19,7 +19,8 @@ export default async function handler(req, res) {
 
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-    if (session.metadata?.user_id !== user.id || session.client_reference_id !== user.id) {
+    if (session.metadata?.user_id !== user.id || session.client_reference_id !== user.id ||
+        session.livemode !== process.env.STRIPE_SECRET_KEY.startsWith('sk_live_')) {
       return res.status(404).json({ error: 'Paiement introuvable' });
     }
 
