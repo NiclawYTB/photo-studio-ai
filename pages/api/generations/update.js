@@ -1,10 +1,12 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import { supabaseAdmin } from '../../../lib/supabase';
 import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const ALLOWED_IMAGE_HOSTS = new Set(['replicate.delivery']);
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
   const user = await requireUser(req, res);
@@ -55,7 +57,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/generations/update] Database update failed:', error.message);
+      logger.error('[api/generations/update] Database update failed:', error.message);
       return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
     }
     if (!data) {
@@ -64,7 +66,10 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true });
   } catch (error) {
-    console.error('[api/generations/update] Unexpected error:', error?.message || 'unknown error');
+    logger.error('[api/generations/update] Unexpected error:', error?.message || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
+
+
+export default withApiHandler(handler, { route: '/api/generations/update.js' });
