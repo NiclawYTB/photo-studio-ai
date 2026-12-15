@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
+import { validatePaidCheckoutSession } from '../../../lib/stripeSecurity.cjs';
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -10,7 +11,7 @@ export const config = {
 };
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
-const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EXPECTED_LIVE_MODE = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') || false;
 
 async function getRawBody(req) {
   const chunks = [];
@@ -27,19 +28,6 @@ async function getRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-function expectedPayment(metadata) {
-  const pack = metadata?.pack;
-  if (pack === '1') return { amount: 100, credits: 5 };
-  if (pack === '5') return { amount: 500, credits: 25 };
-  if (pack === '10') return { amount: 1000, credits: 50 };
-
-  const customMatch = typeof pack === 'string' && pack.match(/^custom_([1-9][0-9]{0,2})$/);
-  if (!customMatch) return null;
-  const euros = Number(customMatch[1]);
-  if (!Number.isInteger(euros) || euros > 100) return null;
-  return { amount: euros * 100, credits: euros * 5 };
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -49,6 +37,12 @@ export default async function handler(req, res) {
   if (!stripe || !supabaseAdmin || !process.env.STRIPE_WEBHOOK_SECRET) {
     console.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
     return res.status(503).json({ error: 'Service temporairement indisponible' });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  const contentLength = Number(req.headers['content-length'] || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_WEBHOOK_BYTES) {
+    return res.status(413).json({ error: 'Webhook trop volumineux' });
   }
 
   const signature = req.headers['stripe-signature'];
@@ -65,31 +59,22 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Webhook invalide' });
   }
 
+  if (event.livemode !== EXPECTED_LIVE_MODE) {
+    console.error('[api/credits/webhook] Stripe event mode does not match configured secret mode');
+    return res.status(400).json({ error: 'Mode de paiement invalide' });
+  }
+
   if (event.type !== 'checkout.session.completed') {
     return res.status(200).json({ received: true });
   }
 
   const session = event.data.object;
-  const userId = session.metadata?.user_id;
-  const expected = expectedPayment(session.metadata);
-  const metadataCredits = Number(session.metadata?.credits);
-  const metadataAmount = Number(session.metadata?.expected_amount);
-
-  if (
-    session.mode !== 'payment' ||
-    session.payment_status !== 'paid' ||
-    session.currency !== 'eur' ||
-    !USER_ID_PATTERN.test(userId || '') ||
-    !expected ||
-    !Number.isSafeInteger(metadataCredits) ||
-    metadataCredits !== expected.credits ||
-    (session.metadata?.expected_amount !== undefined &&
-      (!Number.isSafeInteger(metadataAmount) || metadataAmount !== expected.amount)) ||
-    session.amount_total !== expected.amount
-  ) {
-    console.error('[api/credits/webhook] Completed checkout failed payment metadata validation');
+  const payment = validatePaidCheckoutSession(session, EXPECTED_LIVE_MODE);
+  if (!payment) {
+    console.error('[api/credits/webhook] Completed checkout failed payment validation');
     return res.status(400).json({ error: 'Paiement invalide' });
   }
+  const { userId, credits } = payment;
 
   try {
     const { data: granted, error: grantError } = await supabaseAdmin.rpc(
@@ -97,7 +82,7 @@ export default async function handler(req, res) {
       {
         p_session_id: session.id,
         p_user_id: userId,
-        p_amount: expected.credits,
+        p_amount: credits,
       }
     );
 
