@@ -53,6 +53,8 @@ test('unpaid, wrong-currency, wrong-mode and wrong-amount sessions are rejected'
 
 test('forged metadata and malformed Stripe session IDs are rejected', () => {
   assert.equal(validatePaidCheckoutSession(session({ id: 'not-a-session' }), false), null);
+  assert.equal(validatePaidCheckoutSession(session({ id: 'cs_live_abc123' }), false), null);
+  assert.equal(validatePaidCheckoutSession(session({ metadata: { ...session().metadata, credits: '025' } }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ metadata: { ...session().metadata, user_id: 'other-user' } }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ metadata: { ...session().metadata, credits: '500' } }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ metadata: { ...session().metadata, expected_amount: '100' } }), false), null);
