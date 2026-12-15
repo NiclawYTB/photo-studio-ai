@@ -85,6 +85,7 @@ export default async function handler(req, res) {
         quantity: 1,
       }],
       mode: 'payment',
+      client_reference_id: user.id,
       metadata: {
         user_id: user.id,
         pack: pack === 'custom' ? `custom_${amount_eur}` : pack,
