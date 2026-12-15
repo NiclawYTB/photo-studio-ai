@@ -1,37 +1,70 @@
 import { supabaseAdmin } from '../../../lib/supabase';
+import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 
-// POST /api/generations/update
-// Header: Authorization: Bearer <supabase_access_token>
-// Body: { prediction_id, image_url }
-// Appelé par /success.js quand le polling Replicate finit en succès.
-// On met à jour le row existant en vérifiant que c'est bien le user qui possède
-// cette génération (pas n'importe qui peut écraser n'importe quel row).
-//
-// ⚠️ NOTE : image_url est une URL Replicate qui EXPIRE au bout de quelques heures
-// à quelques jours. Pour une vraie galerie persistante, il faudra plus tard
-// re-uploader l'image vers Supabase Storage (ou S3/R2) et stocker ce lien-là.
+const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const ALLOWED_IMAGE_HOSTS = new Set(['replicate.delivery']);
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
-  // Auth
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Authentification requise' });
+  const user = await requireUser(req, res);
+  if (!user) return;
 
-  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
-
-  const { prediction_id, image_url } = req.body || {};
-  if (!prediction_id || !image_url) {
-    return res.status(400).json({ error: 'prediction_id et image_url requis' });
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
-  // On contraint sur user_id pour éviter qu'un user écrase le row d'un autre.
-  const { error } = await supabaseAdmin
-    .from('generations')
-    .update({ image_url })
-    .eq('prediction_id', prediction_id)
-    .eq('user_id', user.id);
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'Corps de requête invalide' });
+  }
 
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
+  const { prediction_id, image_url } = body;
+  if (
+    typeof prediction_id !== 'string' ||
+    !ID_PATTERN.test(prediction_id) ||
+    typeof image_url !== 'string' ||
+    image_url.length > 2048
+  ) {
+    return res.status(400).json({ error: 'Données de génération invalides' });
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(image_url);
+  } catch {
+    return res.status(400).json({ error: 'URL image invalide' });
+  }
+
+  if (
+    parsedUrl.protocol !== 'https:' ||
+    !ALLOWED_IMAGE_HOSTS.has(parsedUrl.hostname) ||
+    parsedUrl.username ||
+    parsedUrl.password
+  ) {
+    return res.status(400).json({ error: 'Hôte image non autorisé' });
+  }
+
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('generations')
+      .update({ image_url: parsedUrl.toString() })
+      .eq('prediction_id', prediction_id)
+      .eq('user_id', user.id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      console.error('[api/generations/update] Database update failed:', error.message);
+      return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Génération introuvable' });
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    console.error('[api/generations/update] Unexpected error:', error?.message || 'unknown error');
+    return res.status(500).json({ error: 'Erreur interne' });
+  }
 }
