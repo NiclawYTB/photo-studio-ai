@@ -16,6 +16,7 @@ export default function Buy() {
   const [selected, setSelected] = useState('5');
   const [customAmount, setCustomAmount] = useState(20);
   const [loading, setLoading] = useState(false);
+  const [requestKey, setRequestKey] = useState(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -37,12 +38,14 @@ export default function Buy() {
         return;
       }
       const body = isCustom ? { pack: 'custom', amount_eur: customAmount } : { pack: selected };
+      const key = requestKey || crypto.randomUUID();
+      setRequestKey(key);
       const response = await fetch('/api/credits/buy', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': key,
         },
         body: JSON.stringify(body),
       });
@@ -69,17 +72,17 @@ export default function Buy() {
           <p className="sub">1€ = 5 photos studio générées par IA</p>
           <div className="packs">
             {PACKS.map((pack) => (
-              <button key={pack.id} type="button" className={`pack ${selected === pack.id ? 'pack-on' : ''}`} onClick={() => setSelected(pack.id)}>
+              <button key={pack.id} type="button" className={`pack ${selected === pack.id ? 'pack-on' : ''}`} onClick={() => { setSelected(pack.id); setRequestKey(null); }}>
                 <div className="pack-left"><span className="pack-label">{pack.euros}€</span><span className="pack-desc">{pack.desc}</span></div>
                 <div className="pack-right"><span className="pack-credits">{pack.credits}</span><span className="pack-credits-lbl">crédits</span></div>
               </button>
             ))}
-            <div className={`pack pack-custom ${selected === 'custom' ? 'pack-on' : ''}`} onClick={() => setSelected('custom')}>
+            <div className={`pack pack-custom ${selected === 'custom' ? 'pack-on' : ''}`} onClick={() => { setSelected('custom'); setRequestKey(null); }}>
               <div className="pack-left"><span className="pack-label">Personnaliser</span><span className="pack-desc">Choisis ton montant (1 à 100€)</span></div>
               {selected === 'custom' && (
                 <div className="custom-input-wrap" onClick={(event) => event.stopPropagation()}>
                   <input type="number" min="1" max="100" step="1" value={customAmount}
-                    onChange={(event) => setCustomAmount(parseInt(event.target.value, 10) || 0)} className="custom-input" />
+                    onChange={(event) => { setCustomAmount(parseInt(event.target.value, 10) || 0); setRequestKey(null); }} className="custom-input" />
                   <span className="custom-eur">€</span>
                 </div>
               )}
