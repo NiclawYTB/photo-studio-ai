@@ -1,6 +1,26 @@
 -- Phase 1 / PR #2: reliable, idempotent generation credit accounting.
--- Assumes the existing profiles.credits integer column and generations table.
+-- This repository has no pre-existing SQL schema migrations. Fail closed unless
+-- the existing Supabase schema matches the columns required by this migration.
 begin;
+
+do $
+declare v_type text;
+begin
+  select data_type into v_type from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='id';
+  if v_type is distinct from 'uuid' then raise exception 'PR2 schema check failed: profiles.id must be uuid (found %)', coalesce(v_type,'missing'); end if;
+  select data_type into v_type from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='credits';
+  if v_type is distinct from 'integer' then raise exception 'PR2 schema check failed: profiles.credits must be integer (found %)', coalesce(v_type,'missing'); end if;
+  select data_type into v_type from information_schema.columns where table_schema='public' and table_name='generations' and column_name='id';
+  if v_type is distinct from 'uuid' then raise exception 'PR2 schema check failed: generations.id must be uuid (found %)', coalesce(v_type,'missing'); end if;
+  select data_type into v_type from information_schema.columns where table_schema='public' and table_name='generations' and column_name='user_id';
+  if v_type is distinct from 'uuid' then raise exception 'PR2 schema check failed: generations.user_id must be uuid (found %)', coalesce(v_type,'missing'); end if;
+  select data_type into v_type from information_schema.columns where table_schema='public' and table_name='generations' and column_name='selections';
+  if v_type is distinct from 'jsonb' then raise exception 'PR2 schema check failed: generations.selections must be jsonb (found %)', coalesce(v_type,'missing'); end if;
+  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='generations' and column_name='prediction_id') then raise exception 'PR2 schema check failed: generations.prediction_id is missing'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='generations' and column_name='image_url') then raise exception 'PR2 schema check failed: generations.image_url is missing'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='generations' and column_name='created_at') then raise exception 'PR2 schema check failed: generations.created_at is missing'; end if;
+end;
+$;
 
 alter table public.generations
   add column if not exists status text not null default 'processing',
@@ -8,17 +28,16 @@ alter table public.generations
   add column if not exists finished_at timestamptz,
   add column if not exists error_code text;
 
-alter table public.generations
-  drop constraint if exists generations_status_check;
-alter table public.generations
-  add constraint generations_status_check
-  check (status in ('pending','processing','succeeded','failed','refunded'));
-
-alter table public.generations
-  drop constraint if exists generations_billing_status_check;
-alter table public.generations
-  add constraint generations_billing_status_check
-  check (billing_status in ('not_charged','charged','refund_pending','refunded'));
+do $
+begin
+  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_status_check') then
+    alter table public.generations add constraint generations_pr2_status_check check (status in ('pending','processing','succeeded','failed','refunded'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'generations_pr2_billing_status_check') then
+    alter table public.generations add constraint generations_pr2_billing_status_check check (billing_status in ('not_charged','charged','refund_pending','refunded'));
+  end if;
+end;
+$;
 
 create table if not exists public.credit_transactions (
   id uuid primary key default gen_random_uuid(),
@@ -99,21 +118,28 @@ create or replace function public.refund_generation_credit(
 ) returns integer
 language plpgsql security definer set search_path = public, pg_temp
 as $$
-declare v_balance integer;
+declare
+  v_balance integer;
+  v_status text;
 begin
-  if not exists (
-    select 1 from public.generations
-    where id = p_generation_id and user_id = p_user_id
-      and status = 'failed'
-    for update
-  ) then
-    raise exception 'generation_not_found_or_not_failed' using errcode = 'P0002';
+  -- Serialize all refund attempts for this generation.
+  select status into v_status from public.generations
+   where id = p_generation_id and user_id = p_user_id
+   for update;
+  if not found then
+    raise exception 'generation_not_found_or_not_owned' using errcode = 'P0002';
   end if;
 
+  -- A retry after a successful refund must remain successful although the
+  -- generation status has already changed from failed to refunded.
   if exists (select 1 from public.credit_transactions
              where generation_id = p_generation_id and type = 'generation_refund') then
     select credits into v_balance from public.profiles where id = p_user_id;
     return v_balance;
+  end if;
+
+  if v_status <> 'failed' then
+    raise exception 'generation_not_failed' using errcode = 'P0002';
   end if;
 
   if not exists (select 1 from public.credit_transactions
