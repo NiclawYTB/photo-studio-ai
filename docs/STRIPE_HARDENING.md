@@ -65,7 +65,7 @@ Suggested local webhook forwarding: `stripe listen --forward-to localhost:3000/a
 
 ## Known limitations / follow-up
 
-- No distributed rate limiter is added because the repository has no Redis/Upstash or other shared rate-limit store. Stripe idempotency prevents retries with the same request key, but it does not prevent an authenticated user from deliberately creating many distinct sessions. Add a shared rate limiter before public launch.
+- Checkout reuses the PostgreSQL-backed distributed limiter from the preceding API-security branch: at most 5 checkout requests per authenticated user per hour. It fails closed if the rate-limit RPC is unavailable. Verify that the API-security migration is applied in the target environment.
 - Credits are fungible in the existing `profiles.credits` balance. On full refund, this implementation deducts up to the original purchase quantity from the current balance; it cannot distinguish purchased credits from promotional credits or track which source was spent. A dedicated credit-lot ledger/debt policy would be needed for exact source-level reversals.
 - The migration has not been run against the live Supabase project in this session. Confirm the live schema before applying.
-- No automated test command exists in the current `package.json`; no tests or production payment flow are claimed as executed here.
+- The repository exposes `npm test` (`node --test`), but no Stripe-specific automated tests were added or executed in this session. No tests or production payment flow are claimed as executed here.
