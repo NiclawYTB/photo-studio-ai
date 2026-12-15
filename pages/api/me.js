@@ -1,34 +1,48 @@
 import { supabaseAdmin } from '../../lib/supabase';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 
-// GET /api/me
-// Header: Authorization: Bearer <supabase_access_token>
-// Renvoie le profil de l'user connecté + ses dernières générations.
 export default async function handler(req, res) {
-  if (req.method !== 'GET') return res.status(405).end();
+  if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
-  // 1. Authentifier l'user via son JWT Supabase
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Token manquant' });
+  const user = await requireUser(req, res);
+  if (!user) return;
 
-  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
+  if (!(await enforceRateLimit(res, user, 'me', 60, 60))) return;
 
-  // 2. Récupérer le profil (créé automatiquement par le trigger SQL)
-  const { data: profile, error: profileErr } = await supabaseAdmin
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single();
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
+  }
 
-  if (profileErr) return res.status(500).json({ error: profileErr.message });
+  try {
+    const { data: profile, error: profileError } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, credits')
+      .eq('id', user.id)
+      .maybeSingle();
 
-  // 3. Récupérer les 24 dernières générations
-  const { data: generations } = await supabaseAdmin
-    .from('generations')
-    .select('id, prediction_id, image_url, selections, created_at')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: false })
-    .limit(24);
+    if (profileError) {
+      console.error('[api/me] Profile lookup failed:', profileError.code || 'unknown database error');
+      return res.status(500).json({ error: 'Impossible de récupérer le profil' });
+    }
+    if (!profile) {
+      return res.status(404).json({ error: 'Profil introuvable' });
+    }
 
-  res.json({ ...profile, generations: generations || [] });
+    const { data: generations, error: generationsError } = await supabaseAdmin
+      .from('generations')
+      .select('id, prediction_id, image_url, selections, created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(24);
+
+    if (generationsError) {
+      console.error('[api/me] Generations lookup failed:', generationsError.code || 'unknown database error');
+      return res.status(500).json({ error: 'Impossible de récupérer les générations' });
+    }
+
+    return res.status(200).json({ ...profile, generations: generations || [] });
+  } catch (error) {
+    console.error('[api/me] Unexpected error:', error?.name || 'unknown error');
+    return res.status(500).json({ error: 'Erreur interne' });
+  }
 }

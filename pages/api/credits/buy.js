@@ -1,54 +1,76 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-
-// Ratio fixe : 1€ = 5 crédits.
 const CREDITS_PER_EURO = 5;
-
-// Packs préset (prix en CENTIMES — toujours côté serveur, jamais le client).
 const PACKS = {
-  '1':  { credits: 5,  amount: 100  },
-  '5':  { credits: 25, amount: 500  },
+  '1': { credits: 5, amount: 100 },
+  '5': { credits: 25, amount: 500 },
   '10': { credits: 50, amount: 1000 },
 };
 
-// POST /api/credits/buy
-// Header: Authorization: Bearer <supabase_access_token>
-// Body: { pack: '1' | '5' | '10' }  ou  { pack: 'custom', amount_eur: 1-100 }
+const stripe = process.env.STRIPE_SECRET_KEY
+  ? new Stripe(process.env.STRIPE_SECRET_KEY)
+  : null;
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
-  // Auth
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Authentification requise' });
+  const user = await requireUser(req, res);
+  if (!user) return;
 
-  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
+  if (!(await enforceRateLimit(res, user, 'checkout', 5, 3600))) return;
 
-  const { pack, amount_eur } = req.body || {};
+  if (!supabaseAdmin || !stripe) {
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
+  }
 
-  // Détermine le montant (en centimes) et les crédits à ajouter
-  let amount, credits, label;
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'Corps de requête invalide' });
+  }
+  if (Object.keys(body).some((key) => !['pack', 'amount_eur'].includes(key))) {
+    return res.status(400).json({ error: 'Propriétés de requête non autorisées' });
+  }
+
+  const { pack, amount_eur } = body;
+  let amount;
+  let credits;
+  let label;
 
   if (pack === 'custom') {
-    // Montant libre — on valide STRICTEMENT côté serveur.
-    const eur = Number(amount_eur);
-    if (!Number.isInteger(eur) || eur < 1 || eur > 100) {
+    if (!Number.isInteger(amount_eur) || amount_eur < 1 || amount_eur > 100) {
       return res.status(400).json({ error: 'Montant invalide (1 à 100€, entier)' });
     }
-    amount  = eur * 100;
-    credits = eur * CREDITS_PER_EURO;
-    label   = `Pack ${eur}€`;
+    amount = amount_eur * 100;
+    credits = amount_eur * CREDITS_PER_EURO;
+    label = `Pack ${amount_eur}€`;
   } else {
-    const packDef = PACKS[pack];
-    if (!packDef) return res.status(400).json({ error: 'Pack invalide' });
-    amount  = packDef.amount;
+    const packDef = typeof pack === 'string' && Object.hasOwn(PACKS, pack) ? PACKS[pack] : null;
+    if (!packDef || amount_eur !== undefined) {
+      return res.status(400).json({ error: 'Pack invalide' });
+    }
+    amount = packDef.amount;
     credits = packDef.credits;
-    label   = `Pack ${amount / 100}€`;
+    label = `Pack ${amount / 100}€`;
+  }
+
+  const appUrl = process.env.NEXT_PUBLIC_URL;
+  let parsedAppUrl;
+  try {
+    parsedAppUrl = new URL(appUrl);
+  } catch {
+    console.error('[api/credits/buy] NEXT_PUBLIC_URL is missing or invalid');
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
+  }
+  const isLocalHttp = parsedAppUrl.protocol === 'http:' && parsedAppUrl.hostname === 'localhost';
+  if ((parsedAppUrl.protocol !== 'https:' && !isLocalHttp) || parsedAppUrl.username || parsedAppUrl.password) {
+    return res.status(503).json({ error: 'Configuration de paiement invalide' });
   }
 
   try {
+    const successUrl = `${parsedAppUrl.origin}/success-credits?session_id={CHECKOUT_SESSION_ID}`;
+
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       line_items: [{
@@ -63,18 +85,21 @@ export default async function handler(req, res) {
         quantity: 1,
       }],
       mode: 'payment',
+      client_reference_id: user.id,
       metadata: {
         user_id: user.id,
         pack: pack === 'custom' ? `custom_${amount_eur}` : pack,
         credits: String(credits),
+        expected_amount: String(amount),
       },
       customer_email: user.email,
-      success_url: `${process.env.NEXT_PUBLIC_URL}/success-credits?credits=${credits}`,
-      cancel_url:  `${process.env.NEXT_PUBLIC_URL}/buy`,
+      success_url: successUrl,
+      cancel_url: new URL('/buy', parsedAppUrl).toString(),
     });
 
-    res.json({ url: session.url });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    return res.status(200).json({ url: session.url });
+  } catch (error) {
+    console.error('[api/credits/buy] Stripe checkout creation failed:', error?.name || 'unknown error');
+    return res.status(502).json({ error: 'Impossible de créer la session de paiement' });
   }
 }

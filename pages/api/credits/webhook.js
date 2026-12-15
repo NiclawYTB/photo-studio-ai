@@ -1,85 +1,108 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
+import { validatePaidCheckoutSession } from '../../../lib/stripeSecurity.cjs';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripe = process.env.STRIPE_SECRET_KEY
+  ? new Stripe(process.env.STRIPE_SECRET_KEY)
+  : null;
 
-// IMPORTANT : Stripe a besoin du body brut (non parsé) pour valider la
-// signature du webhook. On désactive donc le bodyParser de Next.js.
 export const config = {
   api: { bodyParser: false },
 };
 
-// Lit le body brut sans le parser
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+const EXPECTED_LIVE_MODE = stripeSecretKey.startsWith('sk_live_') || stripeSecretKey.startsWith('rk_live_');
+
 async function getRawBody(req) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_WEBHOOK_BYTES) {
+      const error = new Error('Webhook body too large');
+      error.code = 'BODY_TOO_LARGE';
+      throw error;
+    }
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
 }
 
-// POST /api/credits/webhook
-// Endpoint appelé par Stripe quand un paiement aboutit.
-// À configurer : Stripe Dashboard → Developers → Webhooks → Add endpoint
-//   URL: https://photo-studio-ai-black.vercel.app/api/credits/webhook
-//   Événement: checkout.session.completed
-//   Puis copier le signing secret (whsec_...) → variable STRIPE_WEBHOOK_SECRET
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Méthode non autorisée' });
+  }
 
-  const sig = req.headers['stripe-signature'];
-  if (!sig) return res.status(400).send('Missing stripe-signature header');
+  if (!stripe || !supabaseAdmin || !process.env.STRIPE_WEBHOOK_SECRET) {
+    console.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  const contentLength = Number(req.headers['content-length'] || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_WEBHOOK_BYTES) {
+    return res.status(413).json({ error: 'Webhook trop volumineux' });
+  }
+
+  const signature = req.headers['stripe-signature'];
+  if (typeof signature !== 'string') {
+    return res.status(400).json({ error: 'Signature webhook manquante' });
+  }
 
   let event;
   try {
     const rawBody = await getRawBody(req);
-    event = stripe.webhooks.constructEvent(
-      rawBody,
-      sig,
-      process.env.STRIPE_WEBHOOK_SECRET
-    );
-  } catch (err) {
-    console.error('Webhook signature verification failed:', err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    event = stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);
+  } catch (error) {
+    console.error('[api/credits/webhook] Signature/body validation failed:', error?.code || 'invalid signature');
+    return res.status(400).json({ error: 'Webhook invalide' });
   }
 
-  // On ne traite que les paiements aboutis pour un achat de crédits
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
-    const userId = session.metadata?.user_id;
-    const creditsToAdd = parseInt(session.metadata?.credits, 10);
+  if (event.livemode !== EXPECTED_LIVE_MODE) {
+    console.error('[api/credits/webhook] Stripe event mode does not match configured secret mode');
+    return res.status(400).json({ error: 'Mode de paiement invalide' });
+  }
 
-    if (!userId || !creditsToAdd) {
-      console.error('Missing metadata on checkout session:', session.id);
-      return res.status(200).json({ received: true, warning: 'metadata absente' });
-    }
+  if (event.type !== 'checkout.session.completed') {
+    return res.status(200).json({ received: true });
+  }
 
-    // 1. IDEMPOTENCE — Stripe ré-émet ses webhooks : on enregistre la session.
-    //    Si elle existe déjà (clé primaire), c'est qu'on a DÉJÀ crédité → on sort.
-    const { error: dupErr } = await supabaseAdmin
-      .from('processed_payments')
-      .insert({ session_id: session.id });
+  const session = event.data.object;
+  const payment = validatePaidCheckoutSession(session, EXPECTED_LIVE_MODE);
+  if (!payment) {
+    console.error('[api/credits/webhook] Completed checkout failed payment validation');
+    return res.status(400).json({ error: 'Paiement invalide' });
+  }
+  const { userId, credits } = payment;
 
-    if (dupErr) {
-      if (dupErr.code === '23505') {
-        // Doublon = déjà traité, tout va bien.
-        return res.json({ received: true, duplicate: true });
+  try {
+    const { data: granted, error: grantError } = await supabaseAdmin.rpc(
+      'grant_credits_for_payment',
+      {
+        p_session_id: session.id,
+        p_user_id: userId,
+        p_amount: credits,
       }
-      console.error('Webhook idempotency insert failed:', dupErr);
-      return res.status(500).json({ error: 'Erreur idempotence' });
+    );
+
+    if (grantError) {
+      console.error('[api/credits/webhook] Atomic credit grant failed:', grantError.code || 'unknown database error');
+      return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
-    // 2. Ajout ATOMIQUE des crédits
-    const { error: addErr } = await supabaseAdmin
-      .rpc('add_credits', { uid: userId, amount: creditsToAdd });
-
-    if (addErr) {
-      console.error('Webhook credit add failed:', addErr);
-      // On retire la trace d'idempotence pour qu'un retry Stripe puisse réussir.
-      await supabaseAdmin.from('processed_payments').delete().eq('session_id', session.id);
-      return res.status(500).json({ error: 'Crédit non ajouté' });
+    if (granted === false) {
+      return res.status(200).json({ received: true, duplicate: true });
+    }
+    if (granted !== true) {
+      console.error('[api/credits/webhook] Atomic credit grant returned an invalid result');
+      return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
-    console.log(`✓ +${creditsToAdd} crédits → user ${userId}`);
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error('[api/credits/webhook] Unexpected processing error:', error?.name || 'unknown error');
+    return res.status(500).json({ error: 'Erreur interne' });
   }
-
-  res.json({ received: true });
 }
