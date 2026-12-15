@@ -11,6 +11,7 @@ function session(overrides = {}) {
     status: 'complete',
     livemode: false,
     mode: 'payment',
+    client_reference_id: USER_ID,
     payment_status: 'paid',
     currency: 'eur',
     amount_total: 500,
@@ -79,5 +80,6 @@ test('payment status lookup is bound to the authenticated account and Stripe mod
   assert.equal(isOwnedCheckoutSession(checkout, '123e4567-e89b-42d3-a456-426614174001', false), false);
   assert.equal(isOwnedCheckoutSession(checkout, USER_ID, true), false);
   assert.equal(isOwnedCheckoutSession({ ...checkout, client_reference_id: 'another-user' }, USER_ID, false), false);
+  assert.equal(isOwnedCheckoutSession({ ...checkout, client_reference_id: '' }, USER_ID, false), false);
   assert.equal(isOwnedCheckoutSession({ ...checkout, object: 'payment_intent' }, USER_ID, false), false);
 });
