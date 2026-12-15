@@ -1,9 +1,7 @@
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
-
-const MAX_IDS = 10;
-const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+import apiValidation from '../../lib/apiValidation.cjs';
 
 const replicate = process.env.REPLICATE_API_TOKEN
   ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
@@ -21,20 +19,11 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
-  const rawIds = req.query.ids;
-  if (typeof rawIds !== 'string' || rawIds.length > 1300) {
-    return res.status(400).json({ error: 'Paramètre ids invalide' });
+  const parsedIds = apiValidation.parsePredictionIds(req.query.ids);
+  if (parsedIds.error) {
+    return res.status(400).json({ error: parsedIds.error });
   }
-
-  const ids = rawIds.split(',');
-  if (
-    ids.length < 1 ||
-    ids.length > MAX_IDS ||
-    ids.some((id) => !ID_PATTERN.test(id)) ||
-    new Set(ids).size !== ids.length
-  ) {
-    return res.status(400).json({ error: `Fournir entre 1 et ${MAX_IDS} identifiants valides et uniques` });
-  }
+  const { ids } = parsedIds;
 
   try {
     // Ownership is established in our database before contacting Replicate.
