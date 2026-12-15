@@ -28,7 +28,7 @@ function expectedPack(packId) {
   if (packId === '1') return { amount: 100, credits: 5 };
   if (packId === '5') return { amount: 500, credits: 25 };
   if (packId === '10') return { amount: 1000, credits: 50 };
-  const match = typeof packId === 'string' && packId.match(/^custom_([1-9][0-9]?)$/);
+  const match = typeof packId === 'string' && packId.match(/^custom_([1-9][0-9]{0,2})$/);
   if (!match) return null;
   const euros = Number(match[1]);
   if (euros < 1 || euros > 100) return null;
