@@ -51,8 +51,10 @@ export default async function handler(req, res) {
     return res.status(200).json({
       predictions: predictions.map((prediction) => ({
         id: prediction.id,
-        status: prediction.status,
-        output: prediction.output,
+        status: ['starting', 'processing', 'succeeded', 'failed', 'canceled'].includes(prediction.status)
+          ? prediction.status
+          : 'unknown',
+        output: apiValidation.sanitizeReplicateOutput(prediction.output),
         error: prediction.status === 'failed' ? 'La génération a échoué' : null,
       })),
     });
