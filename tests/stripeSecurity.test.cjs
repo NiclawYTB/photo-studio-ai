@@ -7,6 +7,8 @@ const USER_ID = '123e4567-e89b-42d3-a456-426614174000';
 function session(overrides = {}) {
   return {
     id: 'cs_test_abc123',
+    object: 'checkout.session',
+    status: 'complete',
     livemode: false,
     mode: 'payment',
     payment_status: 'paid',
@@ -44,6 +46,8 @@ test('paid checkout is accepted only when identity, mode, amount and credits mat
 
 test('unpaid, wrong-currency, wrong-mode and wrong-amount sessions are rejected', () => {
   assert.equal(validatePaidCheckoutSession(session({ payment_status: 'unpaid' }), false), null);
+  assert.equal(validatePaidCheckoutSession(session({ object: 'payment_intent' }), false), null);
+  assert.equal(validatePaidCheckoutSession(session({ status: 'open' }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ currency: 'usd' }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ mode: 'subscription' }), false), null);
   assert.equal(validatePaidCheckoutSession(session({ amount_total: 100 }), false), null);
