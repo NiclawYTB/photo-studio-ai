@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
   if (!supabaseAdmin) return res.status(503).json({ error: 'Service indisponible' });
 
-  const token = req.headers.authorization?.replace(/^Bearer\\s+/, '');
+  const token = req.headers.authorization?.replace(/^Bearer\s+/, '');
   if (!token) return res.status(401).json({ error: 'Authentification requise' });
 
   const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
