@@ -35,7 +35,7 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 
 ## Changes included in this work-in-progress branch
 
-- Added `lib/apiSecurity.js` with shared Supabase token verification, consistent 401/503 handling, and fail-closed distributed rate-limit enforcement.
+- Added `lib/apiSecurity.js` with shared Supabase token verification, consistent 401/503 handling, fail-closed distributed rate-limit enforcement, bounded bearer-token length, and `Cache-Control: private, no-store` on authenticated responses.
 - Added `supabase/migrations/20261215010000_api_security.sql`: a PostgreSQL-backed fixed-window rate limiter and an atomic Stripe payment/idempotency RPC. Both are restricted to `service_role`.
 - Applied centralized authentication to `GET /api/me`, `POST /api/profile`, `POST /api/generate`, and `POST /api/credits/buy`.
 - Secured `GET /api/status`: IDs are strictly validated, capped at 10, checked against rows owned by the authenticated user before contacting Replicate, and unknown/non-owned IDs receive the same 404 response.
@@ -51,10 +51,10 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 
 ## Not yet completed — do not treat this branch as production-ready
 
-- Apply the new SQL migration to Supabase before deploying this branch; API routes deliberately return 503 if the distributed rate-limit RPC is unavailable.
-- Verify the existing deployed SQL definitions for `decrement_credit` and `add_credits`, the profiles/generations RLS policies, and database constraints. These legacy definitions are not tracked in the repository, so their exact behavior remains unverified.
+- Apply the new SQL migration to a staging Supabase project before deploying this branch; API routes deliberately return 503 if the distributed rate-limit RPC is unavailable. The migration now aborts if its payment table assumptions do not match.
+- Verify the existing deployed SQL definitions for `decrement_credit` and `add_credits`, the profiles/generations RLS policies, and database constraints. These legacy definitions are not tracked in the repository, so their exact behavior remains unverified. The new migration preflight validates only the assumptions needed by its own Stripe credit-grant function; it cannot prove the legacy RPCs or existing RLS policies are correct.
 - Confirm that `processed_payments.session_id` has a unique constraint/index and that `profiles.credits` is the canonical balance column expected by the new atomic payment RPC. The old webhook's duplicate-key handling strongly indicates the former, but the live schema must be checked before applying the migration.
-- Expand automated tests to cover route-level authentication, IDOR, webhook replay, and concurrent credit operations. Current tests cover reusable input validators only.
+- Expand automated tests to cover route-level authentication, IDOR, webhook replay, and concurrent credit operations. Current tests cover reusable input validators and pure Stripe checkout metadata validation; they do not execute API routes or PostgreSQL transactions.
 - Validate SQL migration execution and concurrent behavior against a Supabase staging project.
 - Confirm Replicate output URLs use the expected `replicate.delivery` hostname for the deployed model/account.
 - Add startup-time environment validation and verify secret exposure against deployment settings.
@@ -62,4 +62,4 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 
 ## Verification status
 
-This branch was edited through GitHub's API. Runtime commands, integration tests against Supabase/Replicate/Stripe, and a production build were not executed. No claim of passing tests or production readiness is made.
+This branch was edited through GitHub's API. GitHub Actions executes the Node tests, production dependency audit, and Next.js build; inspect the latest run for the final commit. No live Supabase migration, RLS audit, or integration test against Supabase/Replicate/Stripe has been executed. No claim of production readiness is made.
