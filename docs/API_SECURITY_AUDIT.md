@@ -39,11 +39,11 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 - Added `supabase/migrations/20261215010000_api_security.sql`: a PostgreSQL-backed fixed-window rate limiter and an atomic Stripe payment/idempotency RPC. Both are restricted to `service_role`.
 - Applied centralized authentication to `GET /api/me`, `POST /api/profile`, `POST /api/generate`, and `POST /api/credits/buy`.
 - Secured `GET /api/status`: IDs are strictly validated, capped at 10, checked against rows owned by the authenticated user before contacting Replicate, and unknown/non-owned IDs receive the same 404 response.
-- Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership-scoped update, and 404 when no owned generation matches.
+- Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership check before querying Replicate, exact output URL match against the owned prediction, and ownership-scoped update.
 - Hardened `POST /api/generate`: JPEG data URL and binary signature validation, 10 MiB decoded-image limit, strict request keys/selections validation, sanitized provider errors, and refund/cancel attempts when generation persistence fails.
 - Hardened Stripe checkout creation and webhook processing: server-derived pack prices, strict payload validation, payment-status/currency/amount/metadata checks, bounded raw webhook body, and preserved support for already-created checkout sessions.
 - Updated `pages/success.js` to send the Supabase access token during status polling and to handle non-2xx/malformed status responses without breaking the generation flow.
-- Added `.env.example` with empty placeholders, `.gitignore` rules for local secrets/build output, Node built-in validation tests, and a GitHub Actions workflow for tests plus production build.
+- Added `.env.example` with empty placeholders, `.gitignore` rules for local secrets/build output, Node built-in validation tests, a GitHub Actions workflow for tests plus production build, and a database deployment checklist in `docs/SECURITY_DEPLOYMENT.md`.
 - Added tested shared input validators in `lib/apiValidation.cjs` for prediction IDs, JPEG signatures/size, generation selections, and Replicate output URLs.
 - Provider/database details are logged server-side rather than returned in public API error messages.
 
@@ -54,6 +54,7 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 - Confirm that `processed_payments.session_id` has a unique constraint/index and that `profiles.credits` is the canonical balance column expected by the new atomic payment RPC. The old webhook's duplicate-key handling strongly indicates the former, but the live schema must be checked before applying the migration.
 - Expand automated tests to cover route-level authentication, IDOR, webhook replay, and concurrent credit operations. Current tests cover reusable input validators only.
 - Validate SQL migration execution and concurrent behavior against a Supabase staging project.
+- Confirm Replicate output URLs use the expected `replicate.delivery` hostname for the deployed model/account.
 - Add startup-time environment validation and verify secret exposure against deployment settings.
 - GitHub Actions now runs `npm test` and `npm run build`; check the latest run before considering the code verified. The project is JavaScript-only and has no typecheck script or configured linter.
 
