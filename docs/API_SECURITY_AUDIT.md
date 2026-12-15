@@ -36,19 +36,21 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 ## Changes included in this work-in-progress branch
 
 - Added `lib/apiSecurity.js` with shared Supabase token verification and consistent 401/503 handling.
-- Secured `GET /api/status`: authentication is mandatory; IDs are strictly validated, capped at 10, checked against rows owned by the authenticated user before contacting Replicate, and unknown/non-owned IDs receive the same 404 response.
-- Hardened `POST /api/generations/update`: shared authentication, strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership-scoped update, and 404 when no owned generation matches.
-- Provider errors are logged server-side without returning raw provider details from these two routes.
+- Applied centralized authentication to `GET /api/me`, `POST /api/profile`, `POST /api/generate`, and `POST /api/credits/buy`.
+- Secured `GET /api/status`: IDs are strictly validated, capped at 10, checked against rows owned by the authenticated user before contacting Replicate, and unknown/non-owned IDs receive the same 404 response.
+- Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership-scoped update, and 404 when no owned generation matches.
+- Hardened `POST /api/generate`: JPEG data URL and binary signature validation, 10 MiB decoded-image limit, strict request keys/selections validation, sanitized provider errors, and refund/cancel attempts when generation persistence fails.
+- Hardened Stripe checkout creation and webhook processing: server-derived pack prices, strict payload validation, payment-status/currency/amount/metadata checks, bounded raw webhook body, and preserved support for already-created checkout sessions.
+- Added `.env.example` with empty placeholders and `.gitignore` rules for local secrets/build output.
+- Provider/database details are logged server-side rather than returned in public API error messages.
 
 ## Not yet completed — do not treat this branch as production-ready
 
-- Apply the shared authentication helper consistently to `generate`, `me`, `profile`, and `credits/buy`.
-- Harden generation image parsing, decoded size limits, signature checks, selections schema, and Replicate failure compensation.
-- Verify and harden Stripe webhook metadata, amount/currency/payment status, idempotency, and retry behavior.
-- Inspect and add database migrations for RLS, RPC authorization, transactional credit operations, and uniqueness constraints. This requires the actual current database schema and existing deployed SQL definitions; none are tracked here.
+- Verify the exact deployed SQL definitions and add migrations for RLS, RPC authorization, transactional credit operations, and uniqueness constraints. This requires the actual current database schema and existing deployed SQL definitions; none are tracked here.
+- Make webhook idempotency and credit granting atomic in the database. The current two-step insert/RPC pattern still has a crash window; a single SQL transaction/RPC is required.
 - Add a distributed rate limiter suitable for the deployment target. No Redis/Upstash or other distributed rate-limit dependency/configuration is currently present.
 - Add automated tests for auth, IDOR, malformed inputs, image validation, webhook replay, and concurrent credit operations.
-- Add safe environment validation and a secret-free `.env.example`.
+- Add startup-time environment validation and verify secret exposure against deployment settings.
 - Run lint, typecheck, tests, and production build. These checks have not been run by the GitHub file-editing connection.
 
 ## Verification status
