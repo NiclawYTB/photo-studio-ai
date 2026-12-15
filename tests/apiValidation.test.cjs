@@ -7,6 +7,11 @@ const {
   validateSelections,
   validateReplicateImageUrl,
   sanitizeReplicateOutput,
+  parseBearerToken,
+  isVerifiedSupabaseUser,
+  isAllowedRateLimitResult,
+  arePredictionIdsOwnedByUser,
+  matchesPredictionId,
 } = require('../lib/apiValidation.cjs');
 
 test('prediction IDs: accepts one or several valid unique IDs', () => {
@@ -69,4 +74,52 @@ test('Replicate output sanitizer: returns only bounded trusted image URLs', () =
   assert.deepEqual(sanitizeReplicateOutput([valid, 'https://evil.example/x', valid, valid, valid, valid]), [valid, valid, valid, valid]);
   assert.deepEqual(sanitizeReplicateOutput([]), []);
   assert.equal(sanitizeReplicateOutput(null), null);
+});
+
+test('authentication policy rejects missing, malformed, oversized and whitespace-padded bearer tokens', () => {
+  assert.equal(parseBearerToken(undefined), null);
+  assert.equal(parseBearerToken(''), null);
+  assert.equal(parseBearerToken('Basic abc'), null);
+  assert.equal(parseBearerToken('Bearer  abc'), null);
+  assert.equal(parseBearerToken(`Bearer ${'a'.repeat(8193)}`), null);
+  assert.equal(parseBearerToken('Bearer valid.jwt.token'), 'valid.jwt.token');
+});
+
+test('Supabase authentication fails closed for errors or malformed user responses', () => {
+  assert.equal(isVerifiedSupabaseUser({ user: { id: 'user-1' } }, null), true);
+  assert.equal(isVerifiedSupabaseUser({ user: { id: 'user-1' } }, { message: 'db down' }), false);
+  assert.equal(isVerifiedSupabaseUser({ user: {} }, null), false);
+  assert.equal(isVerifiedSupabaseUser(null, null), false);
+});
+
+test('rate-limit policy allows only a successful true RPC result', () => {
+  assert.equal(isAllowedRateLimitResult(true, null), true);
+  assert.equal(isAllowedRateLimitResult(false, null), false);
+  assert.equal(isAllowedRateLimitResult(null, null), false);
+  assert.equal(isAllowedRateLimitResult(true, { message: 'RPC failed' }), false);
+});
+
+test('generation ownership policy rejects missing, foreign, duplicate and partial ownership rows', () => {
+  const ids = ['pred-a', 'pred-b'];
+  assert.equal(arePredictionIdsOwnedByUser([
+    { prediction_id: 'pred-a', user_id: 'user-a' },
+    { prediction_id: 'pred-b', user_id: 'user-a' },
+  ], ids, 'user-a'), true);
+  assert.equal(arePredictionIdsOwnedByUser([
+    { prediction_id: 'pred-a', user_id: 'user-a' },
+    { prediction_id: 'pred-b', user_id: 'user-b' },
+  ], ids, 'user-a'), false);
+  assert.equal(arePredictionIdsOwnedByUser([
+    { prediction_id: 'pred-a', user_id: 'user-a' },
+  ], ids, 'user-a'), false);
+  assert.equal(arePredictionIdsOwnedByUser([
+    { prediction_id: 'pred-a', user_id: 'user-a' },
+    { prediction_id: 'pred-a', user_id: 'user-a' },
+  ], ids, 'user-a'), false);
+});
+
+test('Replicate response identity must match the requested prediction ID', () => {
+  assert.equal(matchesPredictionId('pred-a', { id: 'pred-a' }), true);
+  assert.equal(matchesPredictionId('pred-a', { id: 'pred-b' }), false);
+  assert.equal(matchesPredictionId('pred-a', null), false);
 });
