@@ -58,6 +58,10 @@ begin
   -- Idempotent retry: an existing reservation must not charge again.
   if exists (select 1 from public.credit_transactions
              where generation_id = p_generation_id and type = 'generation_charge') then
+    if not exists (select 1 from public.generations
+                   where id = p_generation_id and user_id = p_user_id) then
+      raise exception 'generation_owner_mismatch' using errcode = '42501';
+    end if;
     select credits into v_balance from public.profiles where id = p_user_id;
     return v_balance;
   end if;
@@ -100,9 +104,10 @@ begin
   if not exists (
     select 1 from public.generations
     where id = p_generation_id and user_id = p_user_id
+      and status = 'failed'
     for update
   ) then
-    raise exception 'generation_not_found' using errcode = 'P0002';
+    raise exception 'generation_not_found_or_not_failed' using errcode = 'P0002';
   end if;
 
   if exists (select 1 from public.credit_transactions
