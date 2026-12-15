@@ -35,7 +35,7 @@ function validatePaidSession(session) {
     session.status !== 'complete' ||
     session.payment_status !== 'paid' ||
     session.currency !== 'eur' ||
-    session.livemode !== process.env.STRIPE_SECRET_KEY.startsWith('sk_live_') ||
+    session.livemode !== /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || '') ||
     !USER_ID_PATTERN.test(userId || '') ||
     session.client_reference_id !== userId ||
     !pack ||
