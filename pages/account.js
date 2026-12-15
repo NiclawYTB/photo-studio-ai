@@ -39,6 +39,7 @@ export default function Account() {
       if (!res.ok) {
         setLoading(false);
         if (res.status === 401) router.push('/login');
+        else window.alert(getApiErrorMessage(d, 'Impossible de charger le compte.'));
         return;
       }
       setProfile(d);
@@ -73,7 +74,7 @@ export default function Account() {
         body: JSON.stringify({ full_name: nameInput }),
       });
       const d = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(getApiErrorMessage(d, 'Impossible de modifier le profil.'));
+      if (!res.ok) { window.alert(getApiErrorMessage(d, 'Impossible de modifier le profil.')); return; }
       if (res.ok) {
         setProfile((p) => ({ ...p, full_name: d.full_name }));
         setEditingName(false);
