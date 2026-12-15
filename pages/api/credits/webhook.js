@@ -159,7 +159,9 @@ export default async function handler(req, res) {
       stripe_event_id: event.id,
       type: event.type,
       code: error?.code || 'PROCESSING_ERROR',
-      message: error?.message || 'unknown error',
+      error_type: error?.type || error?.name || 'unknown',
+      error_code: error?.code || null,
+      status_code: error?.statusCode || null,
     }));
     return res.status(error?.code === 'INVALID_PAID_SESSION' ? 400 : 500).json({ error: 'Traitement du webhook impossible' });
   }
