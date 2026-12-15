@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   const user = await requireUser(req, res);
   if (!user) return;
 
-  if (!(await enforceRateLimit(res, user, 'generate', 5, 600))) return;
+  if (!(await enforceRateLimit(res, user, 'generate', 10, 600))) return;
 
   if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
