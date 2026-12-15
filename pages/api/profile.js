@@ -41,14 +41,14 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/profile] Profile update failed:', error.message);
+      console.error('[api/profile] Profile update failed:', error.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de mettre à jour le profil' });
     }
     if (!data) return res.status(404).json({ error: 'Profil introuvable' });
 
     return res.status(200).json({ ok: true, full_name: fullName });
   } catch (error) {
-    console.error('[api/profile] Unexpected error:', error?.message || 'unknown error');
+    console.error('[api/profile] Unexpected error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
