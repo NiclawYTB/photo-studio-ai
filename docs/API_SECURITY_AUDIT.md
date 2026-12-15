@@ -63,3 +63,26 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 ## Verification status
 
 This branch was edited through GitHub's API. GitHub Actions executes the Node tests, production dependency audit, and Next.js build; inspect the latest run for the final commit. No live Supabase migration, RLS audit, or integration test against Supabase/Replicate/Stripe has been executed. No claim of production readiness is made.
+
+## Second review — PR #1 current head and dependent PR compatibility
+
+### Additional code corrections in this review
+- GET /api/status now verifies the returned Replicate prediction ID matches each requested ID before returning a status. Ownership rows are checked again in application code using both user_id and prediction_id.
+- POST /api/generations/update now checks the selected row's owner and prediction ID in application code, then rejects a Replicate response whose ID differs from the requested prediction.
+- Checkout pack lookup uses an own-property check and requires a string pack ID, preventing inherited object properties such as constructor or toString from being treated as packs.
+- Stripe webhook validation now requires a completed checkout.session object, not just a matching amount/metadata payload.
+- Authentication token parsing, verified Supabase user shape, rate-limit decisions, exact generation ownership, and Replicate response identity are reusable pure policy helpers with regression tests.
+- The API security migration now uses a restricted SECURITY DEFINER search path (pg_catalog, auth, pg_temp), validates the exact single-column unique-index key rather than any included index column, requires profiles.id to be NOT NULL, restricts credits to integer types, and enables RLS/revokes client access on processed_payments.
+
+### Dependent PR compatibility — static review only
+- PR #2 (fix/reliable-credit-transactions) introduces reserve_generation_credit / refund_generation_credit and a credit_transactions ledger. Its pages/api/generate.js is based on main, not this branch, and replaces the current debit/refund flow. Do not merge its route file over this branch without preserving requireUser, the shared rate limit, strict image/selection validation and all ownership controls. Its SQL also assumes a real schema that remains unverified.
+- PR #3 (refactor/centralized-errors-logging) is based on an older API-security commit. Its current lib/apiSecurity.js replacement omits enforceRateLimit, although the current PR #1 routes import it; a direct merge would break the API build/runtime contract and remove the shared rate limit. Rebase/reconcile the helper rather than replacing it. The PR #3 route wrappers also leave explicit string-shaped error responses in several paths, so the response contract is not yet uniform.
+- PR #5 (security/stripe-hardening-clean) introduces a separate stripe_credit_payments ledger and apply_stripe_checkout / record_stripe_refund RPCs. It also contains a stale copy of 20261215010000_api_security.sql without the newer schema preflight and counter cap. Do not overwrite the PR #1 migration with that copy. Its webhook replaces grant_credits_for_payment, and its checkout requires an idempotency header and a session-status endpoint; frontend and webhook changes must be integrated together.
+- Credit ledger conflict: PR #2 records generation charge/refund rows in credit_transactions; PR #5 records purchases in stripe_credit_payments; current PR #1 credits purchases directly through processed_payments and grant_credits_for_payment. These are three distinct accounting paths. A single authoritative ledger and a reviewed migration sequence must be agreed before production.
+- PR #2, #3 and #5 are open, unmerged branches. This review did not merge, rebase, or modify those branches.
+
+### Test scope and live database boundary
+- The Node suite now includes pure regression tests for missing/malformed bearer tokens, invalid Supabase user results, fail-closed rate-limit decisions, foreign/partial/duplicate ownership rows, mismatched Replicate IDs, invalid inputs and Stripe Checkout validation.
+- These tests are policy/unit tests, not full API route integration tests. They do not execute Supabase Auth, PostgREST, PostgreSQL SECURITY DEFINER functions, RLS policies, Stripe signature verification against a live endpoint, or concurrent transactions.
+- The repository contains no baseline schema migrations for profiles, generations, or processed_payments. No Supabase connection/connector or schema export was available during this review. Therefore the live schema, existing RLS policies, table grants, legacy decrement_credit / add_credits RPC definitions, function owners and deployed EXECUTE privileges remain unverified. The migration preflight is a fail-closed guard, not proof of compatibility.
+- Do not mark this PR ready or deploy until the live schema/RLS/RPC inspection and staging migration/integration tests are complete.
