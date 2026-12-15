@@ -1,3 +1,5 @@
+const logger = require('../../lib/logger');
+const { withApiHandler } = require('../../lib/apiHandler');
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
 import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
@@ -9,7 +11,7 @@ const replicate = process.env.REPLICATE_API_TOKEN
   ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
   : null;
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
   const user = await requireUser(req, res);
@@ -43,7 +45,7 @@ export default async function handler(req, res) {
       .in('prediction_id', ids);
 
     if (ownershipError) {
-      console.error('[api/status] Ownership lookup failed:', ownershipError.message);
+      logger.error('[api/status] Ownership lookup failed:', ownershipError.message);
       return res.status(500).json({ error: 'Impossible de vérifier les générations' });
     }
 
@@ -66,7 +68,10 @@ export default async function handler(req, res) {
       })),
     });
   } catch (error) {
-    console.error('[api/status] Replicate request failed:', error?.message || 'unknown error');
+    logger.error('[api/status] Replicate request failed:', error?.message || 'unknown error');
     return res.status(502).json({ error: 'Impossible de récupérer le statut des générations' });
   }
 }
+
+
+export default withApiHandler(handler, { route: '/api/status.js' });
