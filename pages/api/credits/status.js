@@ -40,7 +40,7 @@ export default async function handler(req, res) {
     if (payment?.status === 'paid' || payment?.status === 'partial_refund') {
       return res.status(200).json({ status: 'confirmed', credits: payment.credits });
     }
-    if (session.payment_status === 'paid' && session.status === 'complete') {
+    if (session.status === 'complete') {
       return res.status(200).json({ status: 'processing', credits: null });
     }
     if (session.status === 'expired') {
