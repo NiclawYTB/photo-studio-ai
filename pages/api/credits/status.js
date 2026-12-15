@@ -54,7 +54,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/credits/status] Payment marker lookup failed:', error.message);
+      console.error('[api/credits/status] Payment marker lookup failed:', error.code || 'unknown database error');
       return res.status(503).json({ error: 'Vérification du paiement temporairement indisponible' });
     }
 
