@@ -1,5 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const ALLOWED_IMAGE_HOSTS = new Set(['replicate.delivery']);
@@ -9,6 +9,8 @@ export default async function handler(req, res) {
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'generation_update', 30, 60))) return;
 
   if (!supabaseAdmin) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
