@@ -42,7 +42,7 @@ export default async function handler(req, res) {
     console.error('[stripe.checkout] NEXT_PUBLIC_URL is invalid');
     return res.status(503).json({ error: 'Configuration de paiement invalide' });
   }
-  if (appUrl.protocol !== 'https:' && appUrl.hostname !== 'localhost') {
+  if ((appUrl.protocol !== 'https:' && !(appUrl.protocol === 'http:' && appUrl.hostname === 'localhost')) || appUrl.username || appUrl.password) {
     return res.status(503).json({ error: 'Configuration de paiement invalide' });
   }
 
@@ -93,7 +93,8 @@ export default async function handler(req, res) {
       level: 'error',
       event: 'stripe.checkout.session_creation_failed',
       user_id: user.id,
-      message: error?.message || 'unknown error',
+      error_type: error?.type || error?.name || 'unknown',
+      error_code: error?.code || null,
     }));
     return res.status(502).json({ error: 'Impossible de créer la session de paiement' });
   }
