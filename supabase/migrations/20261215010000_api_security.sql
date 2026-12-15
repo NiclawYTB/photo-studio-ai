@@ -22,6 +22,26 @@ begin
   end if;
 
   if not exists (
+    select 1
+    from pg_index i
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+    where i.indrelid = 'public.profiles'::regclass
+      and i.indisunique and i.indisvalid and i.indpred is null
+      and i.indnkeyatts = 1 and a.attname = 'id'
+  ) then
+    raise exception 'API security migration preflight failed: profiles.id needs a valid unique index';
+  end if;
+
+  if not exists (
+    select 1 from pg_attribute a
+    where a.attrelid = 'public.processed_payments'::regclass
+      and a.attname = 'session_id' and a.attnum > 0 and not a.attisdropped
+      and a.attnotnull
+  ) then
+    raise exception 'API security migration preflight failed: processed_payments.session_id must be NOT NULL';
+  end if;
+
+  if not exists (
     select 1 from pg_attribute a
     where a.attrelid = 'public.profiles'::regclass
       and a.attname = 'credits' and a.attnum > 0 and not a.attisdropped
