@@ -133,7 +133,7 @@ begin
     request_count = case
       when public.api_rate_limits.window_started_at
         + make_interval(secs => p_window_seconds) <= v_now then 1
-      else public.api_rate_limits.request_count + 1
+      else least(public.api_rate_limits.request_count + 1, p_limit + 1)
     end,
     window_started_at = case
       when public.api_rate_limits.window_started_at
