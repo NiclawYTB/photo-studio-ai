@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
+import { getApiErrorMessage } from '../lib/apiClient';
 
 // Ratio fixe : 1€ = 5 crédits (donc 1 crédit = 0,20€)
 const CREDITS_PER_EURO = 5;
@@ -43,9 +44,9 @@ export default function Buy() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify(body),
     });
-    const data = await res.json();
-    if (data.url) window.location.href = data.url;
-    else { setLoading(false); alert(data.error || 'Erreur paiement'); }
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.url) window.location.href = data.url;
+    else { setLoading(false); alert(getApiErrorMessage(data, 'Erreur paiement')); }
   };
 
   // Valide qu'on peut payer : entier >= 1 et <= 100
