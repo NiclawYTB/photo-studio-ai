@@ -1,6 +1,6 @@
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 
 const MAX_IDS = 10;
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -14,6 +14,8 @@ export default async function handler(req, res) {
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'status', 60, 60))) return;
 
   if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
