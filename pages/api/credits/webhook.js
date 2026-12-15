@@ -88,7 +88,7 @@ export default async function handler(req, res) {
     );
 
     if (grantError) {
-      console.error('[api/credits/webhook] Atomic credit grant failed:', grantError.message);
+      console.error('[api/credits/webhook] Atomic credit grant failed:', grantError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
@@ -102,7 +102,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ received: true });
   } catch (error) {
-    console.error('[api/credits/webhook] Unexpected processing error:', error?.message || 'unknown error');
+    console.error('[api/credits/webhook] Unexpected processing error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
