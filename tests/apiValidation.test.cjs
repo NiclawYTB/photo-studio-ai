@@ -6,6 +6,7 @@ const {
   validateJpegDataUrl,
   validateSelections,
   validateReplicateImageUrl,
+  sanitizeReplicateOutput,
 } = require('../lib/apiValidation.cjs');
 
 test('prediction IDs: accepts one or several valid unique IDs', () => {
@@ -59,4 +60,13 @@ test('image URL validator: allows only HTTPS replicate.delivery URLs', () => {
   assert.equal(validateReplicateImageUrl('https://replicate.delivery.evil.test/a.jpg'), false);
   assert.equal(validateReplicateImageUrl('https://user@replicate.delivery/a.jpg'), false);
   assert.equal(validateReplicateImageUrl('https://example.com/a.jpg'), false);
+});
+
+test('Replicate output sanitizer: returns only bounded trusted image URLs', () => {
+  const valid = 'https://replicate.delivery/example.jpg';
+  assert.equal(sanitizeReplicateOutput(valid), valid);
+  assert.equal(sanitizeReplicateOutput('https://example.com/private'), null);
+  assert.deepEqual(sanitizeReplicateOutput([valid, 'https://evil.example/x', valid, valid, valid, valid]), [valid, valid, valid, valid]);
+  assert.deepEqual(sanitizeReplicateOutput([]), []);
+  assert.equal(sanitizeReplicateOutput(null), null);
 });
