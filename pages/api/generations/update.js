@@ -51,7 +51,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (ownershipError) {
-      console.error('[api/generations/update] Ownership lookup failed:', ownershipError.message);
+      console.error('[api/generations/update] Ownership lookup failed:', ownershipError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de vérifier la génération' });
     }
     if (!ownedGeneration || !apiValidation.arePredictionIdsOwnedByUser([ownedGeneration], [prediction_id], user.id)) {
@@ -76,7 +76,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/generations/update] Database update failed:', error.message);
+      console.error('[api/generations/update] Database update failed:', error.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
     }
     if (!data) {
@@ -85,7 +85,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true });
   } catch (error) {
-    console.error('[api/generations/update] Unexpected error:', error?.message || 'unknown error');
+    console.error('[api/generations/update] Unexpected error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
