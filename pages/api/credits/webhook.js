@@ -11,7 +11,8 @@ export const config = {
 };
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
-const EXPECTED_LIVE_MODE = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') || false;
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+const EXPECTED_LIVE_MODE = stripeSecretKey.startsWith('sk_live_') || stripeSecretKey.startsWith('rk_live_');
 
 async function getRawBody(req) {
   const chunks = [];
