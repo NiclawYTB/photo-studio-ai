@@ -3,18 +3,6 @@ import { supabaseAdmin } from '../../../lib/supabase';
 import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 import { resolveStripePack } from '../../../lib/stripePacks';
 
-mport Stripe from 'stripe';
-import { supabaseAdmin } from '../../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
-import { resolveStripePack } from '../../../lib/stripePacks';
-
-const PACKS = Object.freeze({
-  '1': { credits: 5, amount: 100 },
-  '5': { credits: 25, amount: 500 },
-  '10': { credits: 50, amount: 1000 },
-});
-const CUSTOM_MIN_EUR = 1;
-const CUSTOM_MAX_EUR = 100;
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
