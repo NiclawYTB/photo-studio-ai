@@ -30,9 +30,16 @@ export default function Success() {
       attempts++;
       setProgress(Math.min(Math.round((attempts / 40) * 100), 95));
       try {
-        const res = await fetch(`/api/status?ids=${predId}`);
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) throw new Error('Session expirée. Reconnecte-toi pour suivre cette génération.');
+
+        const res = await fetch(`/api/status?ids=${encodeURIComponent(predId)}`, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
         const data = await res.json();
-        const pred = data.predictions[0];
+        if (!res.ok) throw new Error(data.error || 'Impossible de récupérer le statut.');
+        const pred = data.predictions?.[0];
+        if (!pred) throw new Error('Réponse de génération invalide.');
 
         if (pred.status === 'succeeded') {
           const url = Array.isArray(pred.output) ? pred.output[0] : pred.output;
