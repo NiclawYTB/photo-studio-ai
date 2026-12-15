@@ -35,25 +35,31 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 
 ## Changes included in this work-in-progress branch
 
-- Added `lib/apiSecurity.js` with shared Supabase token verification and consistent 401/503 handling.
+- Added `lib/apiSecurity.js` with shared Supabase token verification, consistent 401/503 handling, fail-closed distributed rate-limit enforcement, bounded bearer-token length, and `Cache-Control: private, no-store` on authenticated responses.
+- Added `supabase/migrations/20261215010000_api_security.sql`: a PostgreSQL-backed fixed-window rate limiter and an atomic Stripe payment/idempotency RPC. Both are restricted to `service_role`.
 - Applied centralized authentication to `GET /api/me`, `POST /api/profile`, `POST /api/generate`, and `POST /api/credits/buy`.
 - Secured `GET /api/status`: IDs are strictly validated, capped at 10, checked against rows owned by the authenticated user before contacting Replicate, and unknown/non-owned IDs receive the same 404 response.
-- Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership-scoped update, and 404 when no owned generation matches.
+- Hardened `POST /api/generations/update`: strict input checks, HTTPS-only image URL validation restricted to `replicate.delivery`, ownership check before querying Replicate, exact output URL match against the owned prediction, and ownership-scoped update.
 - Hardened `POST /api/generate`: JPEG data URL and binary signature validation, 10 MiB decoded-image limit, strict request keys/selections validation, sanitized provider errors, and refund/cancel attempts when generation persistence fails.
 - Hardened Stripe checkout creation and webhook processing: server-derived pack prices, strict payload validation, payment-status/currency/amount/metadata checks, bounded raw webhook body, and preserved support for already-created checkout sessions.
 - Updated `pages/success.js` to send the Supabase access token during status polling and to handle non-2xx/malformed status responses without breaking the generation flow.
-- Added `.env.example` with empty placeholders and `.gitignore` rules for local secrets/build output.
+- Upgraded Next.js from vulnerable 14.2.3 to patched 15.5.29 Maintenance LTS; official Next.js support policy lists 15.x security maintenance through 31 January 2027.
+- Upgraded `@supabase/supabase-js` to 2.109.0 to include the auth-js path validation fix, and pinned Next.js's transitive PostCSS to 8.5.35 to address the high-severity source-map/path disclosure advisories.
+- Added `.env.example` with empty placeholders, `.gitignore` rules for local secrets/build output, Node built-in validation tests, a GitHub Actions workflow for tests, production dependency audit requiring zero known advisories and production build, and a database deployment checklist in `docs/SECURITY_DEPLOYMENT.md`.
+- Added tested shared input validators in `lib/apiValidation.cjs` for prediction IDs, JPEG signatures/size, generation selections, and Replicate output URLs.
 - Provider/database details are logged server-side rather than returned in public API error messages.
 
 ## Not yet completed — do not treat this branch as production-ready
 
-- Verify the exact deployed SQL definitions and add migrations for RLS, RPC authorization, transactional credit operations, and uniqueness constraints. This requires the actual current database schema and existing deployed SQL definitions; none are tracked here.
-- Make webhook idempotency and credit granting atomic in the database. The current two-step insert/RPC pattern still has a crash window; a single SQL transaction/RPC is required.
-- Add a distributed rate limiter suitable for the deployment target. No Redis/Upstash or other distributed rate-limit dependency/configuration is currently present.
-- Add automated tests for auth, IDOR, malformed inputs, image validation, webhook replay, and concurrent credit operations.
+- Apply the new SQL migration to a staging Supabase project before deploying this branch; API routes deliberately return 503 if the distributed rate-limit RPC is unavailable. The migration now aborts if its payment table assumptions do not match.
+- Verify the existing deployed SQL definitions for `decrement_credit` and `add_credits`, the profiles/generations RLS policies, and database constraints. These legacy definitions are not tracked in the repository, so their exact behavior remains unverified. The new migration preflight validates only the assumptions needed by its own Stripe credit-grant function; it cannot prove the legacy RPCs or existing RLS policies are correct.
+- Confirm that `processed_payments.session_id` has a unique constraint/index and that `profiles.credits` is the canonical balance column expected by the new atomic payment RPC. The old webhook's duplicate-key handling strongly indicates the former, but the live schema must be checked before applying the migration.
+- Expand automated tests to cover route-level authentication, IDOR, webhook replay, and concurrent credit operations. Current tests cover reusable input validators and pure Stripe checkout metadata validation; they do not execute API routes or PostgreSQL transactions.
+- Validate SQL migration execution and concurrent behavior against a Supabase staging project.
+- Confirm Replicate output URLs use the expected `replicate.delivery` hostname for the deployed model/account.
 - Add startup-time environment validation and verify secret exposure against deployment settings.
-- Run lint, typecheck, tests, and production build. These checks have not been run by the GitHub file-editing connection.
+- GitHub Actions now runs `npm test`, `npm audit --omit=dev`, and `npm run build`; check the latest run before considering the code verified. The project is JavaScript-only and has no typecheck script or separately configured linter. The Next.js build itself performs lint/type validity checks when configured.
 
 ## Verification status
 
-This branch was edited through GitHub's API. Runtime commands, integration tests against Supabase/Replicate/Stripe, and a production build were not executed. No claim of passing tests or production readiness is made.
+This branch was edited through GitHub's API. GitHub Actions executes the Node tests, production dependency audit, and Next.js build; inspect the latest run for the final commit. No live Supabase migration, RLS audit, or integration test against Supabase/Replicate/Stripe has been executed. No claim of production readiness is made.

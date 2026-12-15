@@ -13,7 +13,7 @@ function getApiErrorMessage(data, fallback) {
 
 export default function Success() {
   const router = useRouter();
-  const { id } = router.query;
+  const { id } = router.query; // prediction_id (plus de session_id Stripe ici)
 
   const [step, setStep] = useState('polling');
   const [imageUrl, setImageUrl] = useState(null);
@@ -45,7 +45,7 @@ export default function Success() {
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(getApiErrorMessage(data, 'Impossible de récupérer le statut.'));
-        const pred = data?.predictions?.[0];
+        const pred = data.predictions?.[0];
         if (!pred) throw new Error('Réponse de génération invalide.');
 
         if (pred.status === 'succeeded') {
@@ -54,26 +54,27 @@ export default function Success() {
           setProgress(100);
           setStep('done');
 
+          // Sauvegarde l'URL en DB pour la galerie (non bloquant).
           try {
-            const { data: { session: currentSession } } = await supabase.auth.getSession();
-            if (currentSession) {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session) {
               await fetch('/api/generations/update', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
-                  Authorization: `Bearer ${currentSession.access_token}`,
+                  Authorization: `Bearer ${session.access_token}`,
                 },
                 body: JSON.stringify({ prediction_id: predId, image_url: url }),
               });
             }
-          } catch (_) { /* Non-blocking gallery persistence. */ }
+          } catch (_) { /* ignore */ }
           return;
         }
         if (pred.status === 'failed') throw new Error('La génération a échoué.');
         if (attempts < 40) setTimeout(poll, 3000);
         else throw new Error("Timeout — l'image prend trop de temps.");
       } catch (err) {
-        setErrorMsg(typeof err?.message === 'string' ? err.message : 'Une erreur est survenue.');
+        setErrorMsg(err.message);
         setStep('error');
       }
     };
@@ -83,14 +84,11 @@ export default function Success() {
   const downloadImage = async () => {
     if (!imageUrl) return;
     const res = await fetch(imageUrl);
-    if (!res.ok) throw new Error('Téléchargement impossible.');
     const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = `photo-studio-${Date.now()}.jpg`;
-    anchor.click();
-    URL.revokeObjectURL(objectUrl);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `photo-studio-${Date.now()}.jpg`;
+    a.click();
   };
 
   return (
@@ -99,6 +97,7 @@ export default function Success() {
         <title>Génération · Photo Studio</title>
         <meta name="theme-color" content="#0B0A09" />
       </Head>
+
       <nav className="nav container">
         <Link href="/" className="logo">
           <span className="logo-mark" />
@@ -108,8 +107,9 @@ export default function Success() {
           {step === 'done' ? 'étape 2 — livraison' : 'étape 2 — génération'}
         </span>
       </nav>
+
       <main className="container success-main">
-        {step === 'polling' && (
+        {(step === 'polling') && (
           <div className="state-panel">
             <div className="spinner" />
             <span className="state-mono">génération en cours · {progress}%</span>
@@ -120,6 +120,7 @@ export default function Success() {
             <p className="state-hint">Environ 15 à 30 secondes</p>
           </div>
         )}
+
         {step === 'done' && imageUrl && (
           <div className="result-panel">
             <div className="result-head">
@@ -136,6 +137,7 @@ export default function Success() {
             </div>
           </div>
         )}
+
         {step === 'error' && (
           <div className="state-panel">
             <span className="state-mono error">erreur</span>
@@ -145,6 +147,7 @@ export default function Success() {
           </div>
         )}
       </main>
+
       <style jsx>{`
         .nav { display:flex; align-items:center; justify-content:space-between; padding-top:20px; padding-bottom:20px; border-bottom:1px solid var(--border); }
         .success-main { padding-top:80px; padding-bottom:80px; min-height:calc(100vh - 80px); }

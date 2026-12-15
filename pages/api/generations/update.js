@@ -1,10 +1,13 @@
 const logger = require('../../../lib/logger');
 const { withApiHandler } = require('../../../lib/apiHandler');
+import Replicate from 'replicate';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import apiValidation from '../../../lib/apiValidation.cjs';
 
-const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
-const ALLOWED_IMAGE_HOSTS = new Set(['replicate.delivery']);
+const replicate = process.env.REPLICATE_API_TOKEN
+  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
+  : null;
 
 async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -12,7 +15,9 @@ async function handler(req, res) {
   const user = await requireUser(req, res);
   if (!user) return;
 
-  if (!supabaseAdmin) {
+  if (!(await enforceRateLimit(res, user, 'generation_update', 30, 60))) return;
+
+  if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
@@ -21,36 +26,49 @@ async function handler(req, res) {
     return res.status(400).json({ error: 'Corps de requête invalide' });
   }
 
+  if (Object.keys(body).some((key) => !['prediction_id', 'image_url'].includes(key))) {
+    return res.status(400).json({ error: 'Propriétés de requête non autorisées' });
+  }
+
   const { prediction_id, image_url } = body;
   if (
     typeof prediction_id !== 'string' ||
-    !ID_PATTERN.test(prediction_id) ||
+    !apiValidation.isPredictionId(prediction_id) ||
     typeof image_url !== 'string' ||
     image_url.length > 2048
   ) {
     return res.status(400).json({ error: 'Données de génération invalides' });
   }
 
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(image_url);
-  } catch {
-    return res.status(400).json({ error: 'URL image invalide' });
-  }
-
-  if (
-    parsedUrl.protocol !== 'https:' ||
-    !ALLOWED_IMAGE_HOSTS.has(parsedUrl.hostname) ||
-    parsedUrl.username ||
-    parsedUrl.password
-  ) {
-    return res.status(400).json({ error: 'Hôte image non autorisé' });
+  if (!apiValidation.validateReplicateImageUrl(image_url)) {
+    return res.status(400).json({ error: 'URL image non autorisée' });
   }
 
   try {
+    const { data: ownedGeneration, error: ownershipError } = await supabaseAdmin
+      .from('generations')
+      .select('id')
+      .eq('prediction_id', prediction_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (ownershipError) {
+      logger.error('[api/generations/update] Ownership lookup failed:', ownershipError.message);
+      return res.status(500).json({ error: 'Impossible de vérifier la génération' });
+    }
+    if (!ownedGeneration) {
+      return res.status(404).json({ error: 'Génération introuvable' });
+    }
+
+    const prediction = await replicate.predictions.get(prediction_id);
+    const outputs = Array.isArray(prediction.output) ? prediction.output : [prediction.output];
+    if (!outputs.includes(image_url)) {
+      return res.status(400).json({ error: 'Cette image ne correspond pas à la génération' });
+    }
+
     const { data, error } = await supabaseAdmin
       .from('generations')
-      .update({ image_url: parsedUrl.toString() })
+      .update({ image_url })
       .eq('prediction_id', prediction_id)
       .eq('user_id', user.id)
       .select('id')
@@ -70,6 +88,5 @@ async function handler(req, res) {
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
-
 
 export default withApiHandler(handler, { route: '/api/generations/update' });

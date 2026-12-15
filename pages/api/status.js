@@ -1,11 +1,9 @@
-const logger = require('../../lib/logger');
 const { withApiHandler } = require('../../lib/apiHandler');
+const logger = require('../../lib/logger');
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
-
-const MAX_IDS = 10;
-const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
+import apiValidation from '../../lib/apiValidation.cjs';
 
 const replicate = process.env.REPLICATE_API_TOKEN
   ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
@@ -17,24 +15,17 @@ async function handler(req, res) {
   const user = await requireUser(req, res);
   if (!user) return;
 
+  if (!(await enforceRateLimit(res, user, 'status', 60, 60))) return;
+
   if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
-  const rawIds = req.query.ids;
-  if (typeof rawIds !== 'string' || rawIds.length > 1300) {
-    return res.status(400).json({ error: 'Paramètre ids invalide' });
+  const parsedIds = apiValidation.parsePredictionIds(req.query.ids);
+  if (parsedIds.error) {
+    return res.status(400).json({ error: parsedIds.error });
   }
-
-  const ids = rawIds.split(',');
-  if (
-    ids.length < 1 ||
-    ids.length > MAX_IDS ||
-    ids.some((id) => !ID_PATTERN.test(id)) ||
-    new Set(ids).size !== ids.length
-  ) {
-    return res.status(400).json({ error: `Fournir entre 1 et ${MAX_IDS} identifiants valides et uniques` });
-  }
+  const { ids } = parsedIds;
 
   try {
     // Ownership is established in our database before contacting Replicate.
@@ -62,8 +53,10 @@ async function handler(req, res) {
     return res.status(200).json({
       predictions: predictions.map((prediction) => ({
         id: prediction.id,
-        status: prediction.status,
-        output: prediction.output,
+        status: ['starting', 'processing', 'succeeded', 'failed', 'canceled'].includes(prediction.status)
+          ? prediction.status
+          : 'unknown',
+        output: apiValidation.sanitizeReplicateOutput(prediction.output),
         error: prediction.status === 'failed' ? 'La génération a échoué' : null,
       })),
     });
@@ -72,6 +65,5 @@ async function handler(req, res) {
     return res.status(502).json({ error: 'Impossible de récupérer le statut des générations' });
   }
 }
-
 
 export default withApiHandler(handler, { route: '/api/status' });

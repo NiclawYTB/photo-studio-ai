@@ -1,13 +1,15 @@
 const logger = require('../../lib/logger');
 const { withApiHandler } = require('../../lib/apiHandler');
 import { supabaseAdmin } from '../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 
 async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'me', 60, 60))) return;
 
   if (!supabaseAdmin) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
@@ -16,7 +18,7 @@ async function handler(req, res) {
   try {
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
-      .select('*')
+      .select('id, full_name, credits')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -46,6 +48,5 @@ async function handler(req, res) {
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
-
 
 export default withApiHandler(handler, { route: '/api/me' });

@@ -1,15 +1,10 @@
 # Centralized API errors and logging
 
-## Shared modules
-- `lib/apiErrors.js`: immutable catalogue of public error codes, HTTP statuses, safe French messages and severity. Provider/database/network exceptions are normalized without exposing their original message.
-- `lib/logger.js`: JSON logs with timestamp, severity and recursive redaction for credentials, payment data, personal data, image payloads and common secret formats.
-- `lib/apiHandler.js`: final exception boundary, request ID generation/propagation through `X-Request-Id`, and sanitized logging.
-- `lib/apiSecurity.js`: shared Supabase authentication and method-not-allowed responses.
+## Common API error contract
 
-## Error response contract
-The shared serializer returns:
+Every failed API response uses this envelope, including legacy route branches normalized by \`withApiHandler\`:
 
-```json
+\`\`\`json
 {
   "success": false,
   "error": {
@@ -18,21 +13,26 @@ The shared serializer returns:
     "requestId": "..."
   }
 }
-```
+\`\`\`
 
-The frontend polling page accepts both this envelope and legacy string-valued `error` responses while the route migration is completed. This compatibility adapter does not make the remaining routes uniform.
+The HTTP status remains the route's status. The request ID is returned in both the JSON envelope and the \`X-Request-Id\` header. Existing safe non-error metadata such as the zero-credit balance is retained where needed.
 
-## Provider normalization
-- Supabase/PostgREST SQLSTATE and PGRST errors map to `DATABASE_ERROR`.
-- Stripe SDK error names/types map to `STRIPE_ERROR`.
-- Replicate-named SDK exceptions map to `REPLICATE_ERROR`.
-- Timeout/network aborts map to `SERVICE_UNAVAILABLE`; HTTP 429 maps to `RATE_LIMITED`.
-- Unknown exceptions map to `INTERNAL_ERROR`.
+## Classification
 
-Provider classification is intentionally conservative: routes should explicitly throw an `ApiError` when an SDK uses an unrecognized error shape. Never return or log raw provider messages.
+The immutable catalogue in \`lib/apiErrors.js\` owns public codes, HTTP status, fixed French messages and severity. Supabase/PostgREST, Stripe, Replicate, network, timeout, 429, payload-size and unknown errors are normalized. Internal exception messages and causes are never serialized to clients.
 
-## Logging requirements
-Log only stable event names, request IDs, route names, HTTP methods, error codes and safe error class names. Never pass request bodies, authorization headers, raw provider payloads, image bytes, payment objects or raw exception messages. Redaction is defense in depth, not permission to log secrets.
+The compatibility boundary maps legacy \`{ error: string }\` responses to the common envelope. It uses explicit legacy codes where available, HTTP status otherwise, and route context to distinguish Stripe from Replicate 502 responses.
 
-## Compatibility and remaining work
-Several routes still return legacy `{ error: string }` responses for handled validation/provider/database failures. Their consumers must be migrated before replacing those bodies with the shared envelope. Route-level integration tests and a full frontend call-site audit are still required. This layer does not implement retries or alter credit/payment transactions.
+## Logging and redaction
+
+\`lib/logger.js\` emits bounded JSON records. Sensitive keys (credentials, tokens, personal/payment fields, URLs and image/data payloads) are omitted or redacted; common secret formats are redacted inside free text. Routes and shared auth/rate-limit helpers use the logger rather than writing raw provider messages to console output.
+
+Log only event names, request IDs, route/method, error codes, error class names and safe provider status metadata. Do not log request bodies, authorization headers, raw provider payloads, image bytes, payment objects, or raw exception messages. Redaction is defense in depth, not permission to log secrets.
+
+## Frontend compatibility
+
+The generation result page reads both the common structured envelope and legacy string errors during rollout. Successful response payloads are unchanged. This PR does not alter credit, payment, generation or rate-limit transaction semantics.
+
+## Verification scope
+
+Unit tests cover catalogue invariants, safe serialization, provider/timeout classification, legacy HTTP response normalization, route-aware provider mapping and sensitive-data redaction. Integration tests against live Supabase, Stripe and Replicate remain separate deployment/staging checks.
