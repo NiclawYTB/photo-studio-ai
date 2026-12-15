@@ -22,6 +22,15 @@ begin
   end if;
 
   if not exists (
+    select 1 from pg_attribute a
+    where a.attrelid = 'public.profiles'::regclass
+      and a.attname = 'id' and a.attnum > 0 and not a.attisdropped
+      and a.attnotnull
+  ) then
+    raise exception 'API security migration preflight failed: profiles.id must be NOT NULL';
+  end if;
+
+  if not exists (
     select 1
     from pg_index i
     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
