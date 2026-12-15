@@ -58,7 +58,7 @@ async function handler(req, res) {
     const rawBody = await getRawBody(req);
     event = stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (error) {
-    logger.error('[api/credits/webhook] Signature/body validation failed:', error);
+    logger.error('[api/credits/webhook] Signature/body validation failed:', error?.code || 'invalid signature');
     return res.status(400).json({ error: 'Webhook invalide' });
   }
 
@@ -90,7 +90,7 @@ async function handler(req, res) {
     );
 
     if (grantError) {
-      logger.error('[api/credits/webhook] Atomic credit grant failed:', grantError);
+      logger.error('[api/credits/webhook] Atomic credit grant failed:', grantError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
@@ -104,7 +104,7 @@ async function handler(req, res) {
 
     return res.status(200).json({ received: true });
   } catch (error) {
-    logger.error('[api/credits/webhook] Unexpected processing error:', error);
+    logger.error('[api/credits/webhook] Unexpected processing error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }

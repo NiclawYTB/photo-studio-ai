@@ -1,5 +1,5 @@
-const { withApiHandler } = require('../../lib/apiHandler');
 const logger = require('../../lib/logger');
+const { withApiHandler } = require('../../lib/apiHandler');
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
@@ -31,23 +31,29 @@ async function handler(req, res) {
     // Ownership is established in our database before contacting Replicate.
     const { data: owned, error: ownershipError } = await supabaseAdmin
       .from('generations')
-      .select('prediction_id')
+      .select('prediction_id, user_id')
       .eq('user_id', user.id)
       .in('prediction_id', ids);
 
     if (ownershipError) {
-      logger.error('[api/status] Ownership lookup failed:', ownershipError);
+      logger.error('[api/status] Ownership lookup failed:', ownershipError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de vérifier les générations' });
     }
 
-    const ownedIds = new Set((owned || []).map((row) => row.prediction_id));
+    // Verify ownership again in application code, not only in the query filter.
     // Do not reveal whether an unknown ID exists for another account.
-    if (ownedIds.size !== ids.length || ids.some((id) => !ownedIds.has(id))) {
+    if (!apiValidation.arePredictionIdsOwnedByUser(owned || [], ids, user.id)) {
       return res.status(404).json({ error: 'Une ou plusieurs générations sont introuvables' });
     }
 
     const predictions = await Promise.all(
-      ids.map((id) => replicate.predictions.get(id))
+      ids.map(async (id) => {
+        const prediction = await replicate.predictions.get(id);
+        if (!apiValidation.matchesPredictionId(id, prediction)) {
+          throw new Error('Replicate returned an unexpected prediction identifier');
+        }
+        return prediction;
+      })
     );
 
     return res.status(200).json({
@@ -61,7 +67,7 @@ async function handler(req, res) {
       })),
     });
   } catch (error) {
-    logger.error('[api/status] Replicate request failed:', error);
+    logger.error('[api/status] Replicate request failed:', error?.name || 'unknown error');
     return res.status(502).json({ error: 'Impossible de récupérer le statut des générations' });
   }
 }

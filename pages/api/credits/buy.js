@@ -48,7 +48,7 @@ async function handler(req, res) {
     credits = amount_eur * CREDITS_PER_EURO;
     label = `Pack ${amount_eur}€`;
   } else {
-    const packDef = PACKS[pack];
+    const packDef = typeof pack === 'string' && Object.hasOwn(PACKS, pack) ? PACKS[pack] : null;
     if (!packDef || amount_eur !== undefined) {
       return res.status(400).json({ error: 'Pack invalide' });
     }
@@ -71,8 +71,7 @@ async function handler(req, res) {
   }
 
   try {
-    const successUrl = new URL('/success-credits', parsedAppUrl);
-    successUrl.searchParams.set('credits', String(credits));
+    const successUrl = `${parsedAppUrl.origin}/success-credits?session_id={CHECKOUT_SESSION_ID}`;
 
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -88,6 +87,7 @@ async function handler(req, res) {
         quantity: 1,
       }],
       mode: 'payment',
+      client_reference_id: user.id,
       metadata: {
         user_id: user.id,
         pack: pack === 'custom' ? `custom_${amount_eur}` : pack,
@@ -95,13 +95,13 @@ async function handler(req, res) {
         expected_amount: String(amount),
       },
       customer_email: user.email,
-      success_url: successUrl.toString(),
+      success_url: successUrl,
       cancel_url: new URL('/buy', parsedAppUrl).toString(),
     });
 
     return res.status(200).json({ url: session.url });
   } catch (error) {
-    logger.error('[api/credits/buy] Stripe checkout creation failed:', error);
+    logger.error('[api/credits/buy] Stripe checkout creation failed:', error?.name || 'unknown error');
     return res.status(502).json({ error: 'Impossible de créer la session de paiement' });
   }
 }

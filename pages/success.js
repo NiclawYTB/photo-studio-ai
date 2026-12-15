@@ -3,13 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
-
-function getApiErrorMessage(data, fallback) {
-  if (typeof data?.error === 'string') return data.error;
-  if (typeof data?.error?.message === 'string') return data.error.message;
-  if (typeof data?.message === 'string') return data.message;
-  return fallback;
-}
+import { getApiErrorMessage } from '../lib/apiClient';
 
 export default function Success() {
   const router = useRouter();

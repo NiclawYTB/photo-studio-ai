@@ -29,6 +29,9 @@ A rate-limited request returns HTTP 429 and a `Retry-After` header. The fixed-wi
 
 ## Stripe credit processing
 
+- The checkout success URL includes Stripe's `{CHECKOUT_SESSION_ID}` placeholder. The browser must never display a credit balance from a query parameter.
+- `GET /api/credits/status` requires the user's Supabase access token, retrieves the Checkout Session from Stripe, checks account ownership and payment mode, and reports `confirmed` only after the matching `processed_payments` marker exists.
+
 The webhook now calls `grant_credits_for_payment`, which inserts the processed Checkout Session marker and increments the profile balance in one PostgreSQL transaction. Replayed sessions return a duplicate result and do not grant credits again.
 
 Before enabling live payments, verify the migration against a staging database and test:

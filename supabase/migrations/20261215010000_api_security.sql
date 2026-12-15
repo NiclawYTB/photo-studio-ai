@@ -22,9 +22,18 @@ begin
   end if;
 
   if not exists (
+    select 1 from pg_attribute a
+    where a.attrelid = 'public.profiles'::regclass
+      and a.attname = 'id' and a.attnum > 0 and not a.attisdropped
+      and a.attnotnull
+  ) then
+    raise exception 'API security migration preflight failed: profiles.id must be NOT NULL';
+  end if;
+
+  if not exists (
     select 1
     from pg_index i
-    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
     where i.indrelid = 'public.profiles'::regclass
       and i.indisunique and i.indisvalid and i.indpred is null
       and i.indnkeyatts = 1 and a.attname = 'id'
@@ -45,7 +54,7 @@ begin
     select 1 from pg_attribute a
     where a.attrelid = 'public.profiles'::regclass
       and a.attname = 'credits' and a.attnum > 0 and not a.attisdropped
-      and a.atttypid in ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype, 'numeric'::regtype)
+      and a.atttypid in ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)
   ) then
     raise exception 'API security migration preflight failed: profiles.credits must be an integer or numeric column';
   end if;
@@ -62,7 +71,7 @@ begin
   if not exists (
     select 1
     from pg_index i
-    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
     where i.indrelid = 'public.processed_payments'::regclass
       and i.indisunique and i.indisvalid and i.indpred is null
       and i.indnkeyatts = 1 and a.attname = 'session_id'
@@ -98,6 +107,11 @@ alter table public.api_rate_limits enable row level security;
 revoke all on table public.api_rate_limits from public, anon, authenticated;
 grant all on table public.api_rate_limits to service_role;
 
+-- Payment idempotency markers are server-internal data, never client-readable.
+alter table public.processed_payments enable row level security;
+revoke all on table public.processed_payments from public, anon, authenticated;
+grant all on table public.processed_payments to service_role;
+
 create or replace function public.consume_api_rate_limit(
   p_subject text,
   p_action text,
@@ -107,7 +121,7 @@ create or replace function public.consume_api_rate_limit(
 returns boolean
 language plpgsql
 security definer
-set search_path = pg_catalog, public, auth, pg_temp
+set search_path = pg_catalog, auth, pg_temp
 as $$
 declare
   v_count integer;
@@ -161,7 +175,7 @@ create or replace function public.grant_credits_for_payment(
 returns boolean
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, auth, pg_temp
 as $$
 declare
   v_inserted integer;

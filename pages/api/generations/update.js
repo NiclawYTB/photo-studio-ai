@@ -47,20 +47,23 @@ async function handler(req, res) {
   try {
     const { data: ownedGeneration, error: ownershipError } = await supabaseAdmin
       .from('generations')
-      .select('id')
+      .select('id, user_id, prediction_id')
       .eq('prediction_id', prediction_id)
       .eq('user_id', user.id)
       .maybeSingle();
 
     if (ownershipError) {
-      logger.error('[api/generations/update] Ownership lookup failed:', ownershipError);
+      logger.error('[api/generations/update] Ownership lookup failed:', ownershipError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de vérifier la génération' });
     }
-    if (!ownedGeneration) {
+    if (!ownedGeneration || !apiValidation.arePredictionIdsOwnedByUser([ownedGeneration], [prediction_id], user.id)) {
       return res.status(404).json({ error: 'Génération introuvable' });
     }
 
     const prediction = await replicate.predictions.get(prediction_id);
+    if (!apiValidation.matchesPredictionId(prediction_id, prediction)) {
+      return res.status(502).json({ error: 'Réponse du service de génération invalide' });
+    }
     const outputs = Array.isArray(prediction.output) ? prediction.output : [prediction.output];
     if (!outputs.includes(image_url)) {
       return res.status(400).json({ error: 'Cette image ne correspond pas à la génération' });
@@ -75,7 +78,7 @@ async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      logger.error('[api/generations/update] Database update failed:', error);
+      logger.error('[api/generations/update] Database update failed:', error.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
     }
     if (!data) {
@@ -84,7 +87,7 @@ async function handler(req, res) {
 
     return res.status(200).json({ ok: true });
   } catch (error) {
-    logger.error('[api/generations/update] Unexpected error:', error);
+    logger.error('[api/generations/update] Unexpected error:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
