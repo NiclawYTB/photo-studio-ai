@@ -86,3 +86,9 @@ This branch was edited through GitHub's API. GitHub Actions executes the Node te
 - These tests are policy/unit tests, not full API route integration tests. They do not execute Supabase Auth, PostgREST, PostgreSQL SECURITY DEFINER functions, RLS policies, Stripe signature verification against a live endpoint, or concurrent transactions.
 - The repository contains no baseline schema migrations for profiles, generations, or processed_payments. No Supabase connection/connector or schema export was available during this review. Therefore the live schema, existing RLS policies, table grants, legacy decrement_credit / add_credits RPC definitions, function owners and deployed EXECUTE privileges remain unverified. The migration preflight is a fail-closed guard, not proof of compatibility.
 - Do not mark this PR ready or deploy until the live schema/RLS/RPC inspection and staging migration/integration tests are complete.
+### Checkout success-page verification correction
+- The previous success page trusted the client-controlled credits query parameter and displayed a successful purchase without checking Stripe or the database. This did not itself grant credits, but it falsely represented payment completion.
+- Checkout now returns Stripe's {CHECKOUT_SESSION_ID} placeholder and binds the session to client_reference_id plus server metadata.
+- Added authenticated GET /api/credits/status: retrieves the session directly from Stripe, verifies mode and account ownership against the Supabase-authenticated user, checks paid status and then checks the durable processed_payments marker before returning confirmed credits.
+- Reworked pages/success-credits.js to poll the server endpoint and never derive a confirmed balance from URL parameters.
+- This payment-status endpoint uses the current PR #1 processed_payments marker. PR #5's separate stripe_credit_payments ledger and its status endpoint must be reconciled rather than merged over this implementation.
