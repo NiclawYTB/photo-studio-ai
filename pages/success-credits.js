@@ -70,7 +70,7 @@ export default function SuccessCredits() {
       : payment.status === 'expired' ? 'Cette session de paiement a expiré. Aucun crédit n’a été ajouté.'
         : payment.status === 'pending' ? 'Le paiement n’a pas été confirmé. Aucun crédit n’a été ajouté.'
           : payment.status === 'delayed' || payment.status === 'processing'
-            ? 'Stripe a confirmé le paiement, mais le traitement des crédits prend plus de temps que prévu. Consulte ton compte dans quelques instants.'
+            ? 'Stripe traite encore le paiement. Les crédits seront ajoutés uniquement après sa confirmation. Consulte ton compte dans quelques instants.'
             : payment.status === 'unauthenticated' ? 'Connecte-toi au compte utilisé pour effectuer cet achat afin de vérifier le paiement.'
               : payment.message || 'Nous vérifions le statut directement auprès de Stripe. Ne relance pas le paiement avant cette vérification.';
 
