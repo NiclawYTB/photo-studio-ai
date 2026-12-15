@@ -2,9 +2,8 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
-    branches: [main, security/api-hardening]
+    branches: [main, security/api-hardening, refactor/centralized-errors-logging]
 
 jobs:
   test-and-build:

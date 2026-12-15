@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
+import { getApiErrorMessage } from '../lib/apiClient';
 
 const PLANS = {
   starter: { label: 'Starter',      color: '#E4B86E' },
@@ -34,7 +35,13 @@ export default function Account() {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) { router.push('/login'); return; }
       const res = await fetch('/api/me', { headers: { Authorization: `Bearer ${session.access_token}` } });
-      const d = await res.json();
+      const d = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoading(false);
+        if (res.status === 401) router.push('/login');
+        else window.alert(getApiErrorMessage(d, 'Impossible de charger le compte.'));
+        return;
+      }
       setProfile(d);
       setGenerations(d.generations || []);
       setLoading(false);
@@ -66,7 +73,8 @@ export default function Account() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ full_name: nameInput }),
       });
-      const d = await res.json();
+      const d = await res.json().catch(() => null);
+      if (!res.ok) { window.alert(getApiErrorMessage(d, 'Impossible de modifier le profil.')); return; }
       if (res.ok) {
         setProfile((p) => ({ ...p, full_name: d.full_name }));
         setEditingName(false);

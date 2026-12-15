@@ -1,3 +1,5 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
@@ -9,7 +11,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 const EXPECTED_LIVE_MODE = stripeSecretKey.startsWith('sk_live_') || stripeSecretKey.startsWith('rk_live_');
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
   const user = await requireUser(req, res);
@@ -54,7 +56,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/credits/status] Payment marker lookup failed:', error.code || 'unknown database error');
+      logger.error('[api/credits/status] Payment marker lookup failed:', error);
       return res.status(503).json({ error: 'Vérification du paiement temporairement indisponible' });
     }
 
@@ -67,7 +69,9 @@ export default async function handler(req, res) {
     if (error?.code === 'resource_missing' || error?.statusCode === 404) {
       return res.status(404).json({ error: 'Paiement introuvable' });
     }
-    console.error('[api/credits/status] Stripe lookup failed:', error?.type || error?.name || 'unknown error');
+    logger.error('[api/credits/status] Stripe lookup failed:', error);
     return res.status(502).json({ error: 'Impossible de vérifier le paiement' });
   }
 }
+
+export default withApiHandler(handler, { route: '/api/credits/status' });

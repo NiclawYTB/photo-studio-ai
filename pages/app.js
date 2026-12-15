@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
+import { getApiErrorMessage } from '../lib/apiClient';
 import { OPTIONS } from '../lib/promptOptions';
 
 // Compresse + redimensionne l'image cote client avant l'envoi a /api/generate.
@@ -68,7 +69,12 @@ export default function AppPage() {
       if (!session) { router.push('/login'); return; }
       setSession(session);
       const res = await fetch('/api/me', { headers: { Authorization: `Bearer ${session.access_token}` } });
-      const d = await res.json();
+      const d = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(getApiErrorMessage(d, 'Impossible de charger ton compte.'));
+        setAuthLoading(false);
+        return;
+      }
       setCredits(d.credits || 0);
       setAuthLoading(false);
     })();
@@ -123,8 +129,8 @@ export default function AppPage() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ image, selections }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Erreur génération');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(getApiErrorMessage(data, 'Erreur génération'));
       setCredits(data.credits);
       router.push(`/success?id=${data.prediction.id}`);
     } catch (err) {

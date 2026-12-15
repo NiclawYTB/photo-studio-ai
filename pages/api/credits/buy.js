@@ -1,3 +1,5 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
@@ -13,7 +15,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
   const user = await requireUser(req, res);
@@ -60,7 +62,7 @@ export default async function handler(req, res) {
   try {
     parsedAppUrl = new URL(appUrl);
   } catch {
-    console.error('[api/credits/buy] NEXT_PUBLIC_URL is missing or invalid');
+    logger.error('[api/credits/buy] NEXT_PUBLIC_URL is missing or invalid');
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
   const isLocalHttp = parsedAppUrl.protocol === 'http:' && parsedAppUrl.hostname === 'localhost';
@@ -99,7 +101,9 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ url: session.url });
   } catch (error) {
-    console.error('[api/credits/buy] Stripe checkout creation failed:', error?.name || 'unknown error');
+    logger.error('[api/credits/buy] Stripe checkout creation failed:', error);
     return res.status(502).json({ error: 'Impossible de créer la session de paiement' });
   }
 }
+
+export default withApiHandler(handler, { route: '/api/credits/buy' });

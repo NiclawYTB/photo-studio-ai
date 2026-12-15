@@ -1,3 +1,5 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
@@ -7,7 +9,7 @@ const replicate = process.env.REPLICATE_API_TOKEN
   ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
   : null;
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
   const user = await requireUser(req, res);
@@ -51,7 +53,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (ownershipError) {
-      console.error('[api/generations/update] Ownership lookup failed:', ownershipError.code || 'unknown database error');
+      logger.error('[api/generations/update] Ownership lookup failed:', ownershipError);
       return res.status(500).json({ error: 'Impossible de vérifier la génération' });
     }
     if (!ownedGeneration || !apiValidation.arePredictionIdsOwnedByUser([ownedGeneration], [prediction_id], user.id)) {
@@ -76,7 +78,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      console.error('[api/generations/update] Database update failed:', error.code || 'unknown database error');
+      logger.error('[api/generations/update] Database update failed:', error);
       return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
     }
     if (!data) {
@@ -85,7 +87,9 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true });
   } catch (error) {
-    console.error('[api/generations/update] Unexpected error:', error?.name || 'unknown error');
+    logger.error('[api/generations/update] Unexpected error:', error);
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
+
+export default withApiHandler(handler, { route: '/api/generations/update' });

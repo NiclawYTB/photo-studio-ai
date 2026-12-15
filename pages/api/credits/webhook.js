@@ -1,3 +1,5 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { validatePaidCheckoutSession } from '../../../lib/stripeSecurity.cjs';
@@ -29,14 +31,14 @@ async function getRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Méthode non autorisée' });
   }
 
   if (!stripe || !supabaseAdmin || !process.env.STRIPE_WEBHOOK_SECRET) {
-    console.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
+    logger.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
@@ -56,12 +58,15 @@ export default async function handler(req, res) {
     const rawBody = await getRawBody(req);
     event = stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (error) {
-    console.error('[api/credits/webhook] Signature/body validation failed:', error?.code || 'invalid signature');
+    if (error?.code === 'BODY_TOO_LARGE') {
+      return res.status(413).json({ error: 'Webhook trop volumineux' });
+    }
+    logger.error('[api/credits/webhook] Signature/body validation failed:', error);
     return res.status(400).json({ error: 'Webhook invalide' });
   }
 
   if (event.livemode !== EXPECTED_LIVE_MODE) {
-    console.error('[api/credits/webhook] Stripe event mode does not match configured secret mode');
+    logger.error('[api/credits/webhook] Stripe event mode does not match configured secret mode');
     return res.status(400).json({ error: 'Mode de paiement invalide' });
   }
 
@@ -72,7 +77,7 @@ export default async function handler(req, res) {
   const session = event.data.object;
   const payment = validatePaidCheckoutSession(session, EXPECTED_LIVE_MODE);
   if (!payment) {
-    console.error('[api/credits/webhook] Completed checkout failed payment validation');
+    logger.error('[api/credits/webhook] Completed checkout failed payment validation');
     return res.status(400).json({ error: 'Paiement invalide' });
   }
   const { userId, credits } = payment;
@@ -88,7 +93,7 @@ export default async function handler(req, res) {
     );
 
     if (grantError) {
-      console.error('[api/credits/webhook] Atomic credit grant failed:', grantError.code || 'unknown database error');
+      logger.error('[api/credits/webhook] Atomic credit grant failed:', grantError);
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
@@ -96,13 +101,15 @@ export default async function handler(req, res) {
       return res.status(200).json({ received: true, duplicate: true });
     }
     if (granted !== true) {
-      console.error('[api/credits/webhook] Atomic credit grant returned an invalid result');
+      logger.error('[api/credits/webhook] Atomic credit grant returned an invalid result');
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
     return res.status(200).json({ received: true });
   } catch (error) {
-    console.error('[api/credits/webhook] Unexpected processing error:', error?.name || 'unknown error');
+    logger.error('[api/credits/webhook] Unexpected processing error:', error);
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
+
+export default withApiHandler(handler, { route: '/api/credits/webhook' });

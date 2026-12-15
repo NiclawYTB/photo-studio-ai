@@ -1,7 +1,9 @@
+const logger = require('../../lib/logger');
+const { withApiHandler } = require('../../lib/apiHandler');
 import { supabaseAdmin } from '../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
   const user = await requireUser(req, res);
@@ -21,7 +23,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     if (profileError) {
-      console.error('[api/me] Profile lookup failed:', profileError.code || 'unknown database error');
+      logger.error('[api/me] Profile lookup failed:', profileError);
       return res.status(500).json({ error: 'Impossible de récupérer le profil' });
     }
     if (!profile) {
@@ -36,13 +38,15 @@ export default async function handler(req, res) {
       .limit(24);
 
     if (generationsError) {
-      console.error('[api/me] Generations lookup failed:', generationsError.code || 'unknown database error');
+      logger.error('[api/me] Generations lookup failed:', generationsError);
       return res.status(500).json({ error: 'Impossible de récupérer les générations' });
     }
 
     return res.status(200).json({ ...profile, generations: generations || [] });
   } catch (error) {
-    console.error('[api/me] Unexpected error:', error?.name || 'unknown error');
+    logger.error('[api/me] Unexpected error:', error);
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
+
+export default withApiHandler(handler, { route: '/api/me' });

@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
+import { getApiErrorMessage } from '../lib/apiClient';
 
 export default function Success() {
   const router = useRouter();
@@ -36,8 +37,8 @@ export default function Success() {
         const res = await fetch(`/api/status?ids=${encodeURIComponent(predId)}`, {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Impossible de récupérer le statut.');
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(getApiErrorMessage(data, 'Impossible de récupérer le statut.'));
         const pred = data.predictions?.[0];
         if (!pred) throw new Error('Réponse de génération invalide.');
 
