@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { getStripePack } from '../../../lib/stripePacks';
+import { validatePaidSession } from '../../../lib/stripeValidation.cjs';
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -8,7 +8,6 @@ const stripe = process.env.STRIPE_SECRET_KEY
 export const config = { api: { bodyParser: false } };
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
-const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function getRawBody(req) {
   const chunks = [];
@@ -25,29 +24,9 @@ async function getRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-function validatePaidSession(session) {
-  const userId = session.metadata?.user_id;
-  const pack = getStripePack(session.metadata?.pack);
-  const metadataCredits = Number(session.metadata?.credits);
-  if (
-    session.object !== 'checkout.session' ||
-    session.mode !== 'payment' ||
-    session.status !== 'complete' ||
-    session.payment_status !== 'paid' ||
-    session.currency !== 'eur' ||
-    session.livemode !== /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || '') ||
-    !USER_ID_PATTERN.test(userId || '') ||
-    session.client_reference_id !== userId ||
-    !pack ||
-    !Number.isSafeInteger(metadataCredits) ||
-    metadataCredits !== pack.credits ||
-    session.amount_total !== pack.amount
-  ) return null;
-  return { userId, credits: pack.credits, amount: pack.amount, packId: session.metadata.pack };
-}
 
 async function applyPaidSession(session, event) {
-  const verified = validatePaidSession(session);
+  const verified = validatePaidSession(session, process.env.STRIPE_SECRET_KEY);
   if (!verified) {
     const error = new Error('Stripe Checkout session failed server-side validation');
     error.code = 'INVALID_PAID_SESSION';
