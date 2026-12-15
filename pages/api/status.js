@@ -74,4 +74,4 @@ async function handler(req, res) {
 }
 
 
-export default withApiHandler(handler, { route: '/api/status.js' });
+export default withApiHandler(handler, { route: '/api/status' });
