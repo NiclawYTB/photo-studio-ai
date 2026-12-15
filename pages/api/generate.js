@@ -102,8 +102,11 @@ export default async function handler(req, res) {
     } catch (cancelError) {
       console.error('[api/generate] Prediction cancellation failed:', cancelError?.message || 'unknown error');
     }
-    await refundCredit(user.id, 'generation persistence failure');
-    return res.status(500).json({ error: 'Impossible d’enregistrer la génération' });
+    const refunded = await refundCredit(user.id, 'generation persistence failure');
+    if (!refunded) {
+      return res.status(500).json({ error: 'Génération non enregistrée. Contacte le support pour vérifier ton solde.' });
+    }
+    return res.status(500).json({ error: 'Impossible d’enregistrer la génération. Ton crédit a été restitué.' });
   }
 
   return res.status(200).json({
