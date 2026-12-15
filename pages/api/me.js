@@ -16,7 +16,7 @@ export default async function handler(req, res) {
   try {
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
-      .select('*')
+      .select('id, full_name, credits')
       .eq('id', user.id)
       .maybeSingle();
 
