@@ -1,3 +1,5 @@
+const logger = require('../../../lib/logger');
+const { withApiHandler } = require('../../../lib/apiHandler');
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
 
@@ -40,14 +42,14 @@ function expectedPayment(metadata) {
   return { amount: euros * 100, credits: euros * 5 };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Méthode non autorisée' });
   }
 
   if (!stripe || !supabaseAdmin || !process.env.STRIPE_WEBHOOK_SECRET) {
-    console.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
+    logger.error('[api/credits/webhook] Stripe/Supabase webhook configuration is incomplete');
     return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
@@ -61,7 +63,7 @@ export default async function handler(req, res) {
     const rawBody = await getRawBody(req);
     event = stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (error) {
-    console.error('[api/credits/webhook] Signature/body validation failed:', error?.code || 'invalid signature');
+    logger.error('[api/credits/webhook] Signature/body validation failed:', error?.code || 'invalid signature');
     return res.status(400).json({ error: 'Webhook invalide' });
   }
 
@@ -86,7 +88,7 @@ export default async function handler(req, res) {
     (session.metadata?.expected_amount !== undefined && metadataAmount !== expected.amount) ||
     session.amount_total !== expected.amount
   ) {
-    console.error('[api/credits/webhook] Completed checkout failed payment metadata validation');
+    logger.error('[api/credits/webhook] Completed checkout failed payment metadata validation');
     return res.status(400).json({ error: 'Paiement invalide' });
   }
 
@@ -99,7 +101,7 @@ export default async function handler(req, res) {
       if (duplicateError.code === '23505') {
         return res.status(200).json({ received: true, duplicate: true });
       }
-      console.error('[api/credits/webhook] Idempotency insert failed:', duplicateError.message);
+      logger.error('[api/credits/webhook] Idempotency insert failed:', duplicateError.message);
       return res.status(500).json({ error: 'Impossible de traiter le paiement' });
     }
 
@@ -107,20 +109,23 @@ export default async function handler(req, res) {
       .rpc('add_credits', { uid: userId, amount: expected.credits });
 
     if (creditError) {
-      console.error('[api/credits/webhook] Credit grant failed:', creditError.message);
+      logger.error('[api/credits/webhook] Credit grant failed:', creditError.message);
       const { error: rollbackError } = await supabaseAdmin
         .from('processed_payments')
         .delete()
         .eq('session_id', session.id);
       if (rollbackError) {
-        console.error('[api/credits/webhook] Idempotency rollback failed:', rollbackError.message);
+        logger.error('[api/credits/webhook] Idempotency rollback failed:', rollbackError.message);
       }
       return res.status(500).json({ error: 'Impossible de créditer le compte' });
     }
 
     return res.status(200).json({ received: true });
   } catch (error) {
-    console.error('[api/credits/webhook] Unexpected processing error:', error?.message || 'unknown error');
+    logger.error('[api/credits/webhook] Unexpected processing error:', error?.message || 'unknown error');
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
+
+
+export default withApiHandler(handler, { route: '/api/credits/webhook.js' });
