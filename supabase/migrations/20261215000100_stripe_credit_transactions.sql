@@ -33,7 +33,7 @@ create or replace function public.apply_stripe_checkout(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   inserted_count integer;
@@ -78,7 +78,7 @@ create or replace function public.record_stripe_refund(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   payment public.stripe_credit_payments%rowtype;
