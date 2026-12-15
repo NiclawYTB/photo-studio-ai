@@ -99,7 +99,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ url: session.url });
   } catch (error) {
-    console.error('[api/credits/buy] Stripe checkout creation failed:', error?.message || 'unknown error');
+    console.error('[api/credits/buy] Stripe checkout creation failed:', error?.name || 'unknown error');
     return res.status(502).json({ error: 'Impossible de créer la session de paiement' });
   }
 }
