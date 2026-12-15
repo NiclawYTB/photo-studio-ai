@@ -1,19 +1,38 @@
 # Centralized API errors and logging
 
-## Modules
-- `lib/apiErrors.js`: catalogue of stable codes, HTTP status, safe user messages and severity; `ApiError` and provider error normalization.
-- `lib/logger.js`: structured JSON logs with timestamp, severity and recursive redaction of credential/data fields and common token patterns.
-- `lib/apiHandler.js`: request ID propagation and final catch-all boundary for uncaught API exceptions.
-- `lib/apiSecurity.js`: shared authentication and method-not-allowed responses.
+## Shared modules
+- `lib/apiErrors.js`: immutable catalogue of public error codes, HTTP statuses, safe French messages and severity. Provider/database/network exceptions are normalized without exposing their original message.
+- `lib/logger.js`: JSON logs with timestamp, severity and recursive redaction for credentials, payment data, personal data, image payloads and common secret formats.
+- `lib/apiHandler.js`: final exception boundary, request ID generation/propagation through `X-Request-Id`, and sanitized logging.
+- `lib/apiSecurity.js`: shared Supabase authentication and method-not-allowed responses.
 
-## Error response
-The shared serializer returns `{ success: false, error: { code, message, requestId } }`. Existing endpoint-specific responses are retained during migration to avoid breaking frontend components that read `data.error` as a string.
+## Error response contract
+The shared serializer returns:
 
-## Logging rules
-Do not pass request bodies, authorization headers, raw provider payloads, image bytes, or payment objects to the logger. Log only safe event names, request IDs, route/method and error identifiers. The logger's redaction is defense in depth, not permission to log secrets.
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "Une erreur interne est survenue.",
+    "requestId": "..."
+  }
+}
+```
 
-## Provider classification
-Stripe, Replicate, database and common network timeout failures are mapped to stable public codes. Unknown exceptions return only a generic internal error; the original message and cause are never serialized to the client.
+The frontend polling page accepts both this envelope and legacy string-valued `error` responses while the route migration is completed. This compatibility adapter does not make the remaining routes uniform.
 
-## Limitations
-This is an incremental migration: legacy endpoint-specific error bodies remain where frontend compatibility requires them, so the exact envelope is not yet universal. Provider retryability is not inferred for every SDK error shape. This layer does not implement retries or change payment/credit transactions.
+## Provider normalization
+- Supabase/PostgREST SQLSTATE and PGRST errors map to `DATABASE_ERROR`.
+- Stripe SDK error names/types map to `STRIPE_ERROR`.
+- Replicate-named SDK exceptions map to `REPLICATE_ERROR`.
+- Timeout/network aborts map to `SERVICE_UNAVAILABLE`; HTTP 429 maps to `RATE_LIMITED`.
+- Unknown exceptions map to `INTERNAL_ERROR`.
+
+Provider classification is intentionally conservative: routes should explicitly throw an `ApiError` when an SDK uses an unrecognized error shape. Never return or log raw provider messages.
+
+## Logging requirements
+Log only stable event names, request IDs, route names, HTTP methods, error codes and safe error class names. Never pass request bodies, authorization headers, raw provider payloads, image bytes, payment objects or raw exception messages. Redaction is defense in depth, not permission to log secrets.
+
+## Compatibility and remaining work
+Several routes still return legacy `{ error: string }` responses for handled validation/provider/database failures. Their consumers must be migrated before replacing those bodies with the shared envelope. Route-level integration tests and a full frontend call-site audit are still required. This layer does not implement retries or alter credit/payment transactions.
