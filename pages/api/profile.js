@@ -1,11 +1,13 @@
 import { supabaseAdmin } from '../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'profile', 10, 60))) return;
 
   if (!supabaseAdmin) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
