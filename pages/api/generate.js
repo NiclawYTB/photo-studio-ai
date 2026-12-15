@@ -16,12 +16,12 @@ async function refundCredit(userId, context) {
   try {
     const { error } = await supabaseAdmin.rpc('add_credits', { uid: userId, amount: 1 });
     if (error) {
-      console.error(`[api/generate] Credit refund failed (${context}):`, error.message);
+      console.error(`[api/generate] Credit refund failed (${context}):`, error.code || 'unknown database error');
       return false;
     }
     return true;
   } catch (error) {
-    console.error(`[api/generate] Credit refund exception (${context}):`, error?.message || 'unknown error');
+    console.error(`[api/generate] Credit refund exception (${context}):`, error?.name || 'unknown error');
     return false;
   }
 }
@@ -55,7 +55,7 @@ export default async function handler(req, res) {
   try {
     const { data, error } = await supabaseAdmin.rpc('decrement_credit', { uid: user.id });
     if (error) {
-      console.error('[api/generate] Credit debit failed:', error.message);
+      console.error('[api/generate] Credit debit failed:', error.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de vérifier les crédits' });
     }
     if (data === null || data === undefined || data < 0) {
@@ -63,7 +63,7 @@ export default async function handler(req, res) {
     }
     newCredits = data;
   } catch (error) {
-    console.error('[api/generate] Credit debit exception:', error?.message || 'unknown error');
+    console.error('[api/generate] Credit debit exception:', error?.name || 'unknown error');
     return res.status(500).json({ error: 'Impossible de vérifier les crédits' });
   }
 
@@ -79,7 +79,7 @@ export default async function handler(req, res) {
       },
     });
   } catch (error) {
-    console.error('[api/generate] Replicate create failed:', error?.message || 'unknown error');
+    console.error('[api/generate] Replicate create failed:', error?.name || 'unknown error');
     const refunded = await refundCredit(user.id, 'Replicate failure');
     if (!refunded) {
       return res.status(500).json({ error: 'Génération impossible. Contacte le support pour vérifier ton solde.' });
@@ -100,7 +100,7 @@ export default async function handler(req, res) {
     try {
       await replicate.predictions.cancel(prediction.id);
     } catch (cancelError) {
-      console.error('[api/generate] Prediction cancellation failed:', cancelError?.message || 'unknown error');
+      console.error('[api/generate] Prediction cancellation failed:', cancelError?.name || 'unknown error');
     }
     const refunded = await refundCredit(user.id, 'generation persistence failure');
     if (!refunded) {
