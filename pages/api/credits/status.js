@@ -69,7 +69,7 @@ async function handler(req, res) {
     if (error?.code === 'resource_missing' || error?.statusCode === 404) {
       return res.status(404).json({ error: 'Paiement introuvable' });
     }
-    logger.error('[api/credits/status] Stripe lookup failed:', error?.type || error?.name || 'unknown error');
+    logger.error('[api/credits/status] Stripe lookup failed:', error);
     return res.status(502).json({ error: 'Impossible de vérifier le paiement' });
   }
 }
