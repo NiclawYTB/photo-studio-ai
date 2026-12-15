@@ -34,7 +34,7 @@ export default async function handler(req, res) {
       .in('prediction_id', ids);
 
     if (ownershipError) {
-      console.error('[api/status] Ownership lookup failed:', ownershipError.message);
+      console.error('[api/status] Ownership lookup failed:', ownershipError.code || 'unknown database error');
       return res.status(500).json({ error: 'Impossible de vérifier les générations' });
     }
 
@@ -65,7 +65,7 @@ export default async function handler(req, res) {
       })),
     });
   } catch (error) {
-    console.error('[api/status] Replicate request failed:', error?.message || 'unknown error');
+    console.error('[api/status] Replicate request failed:', error?.name || 'unknown error');
     return res.status(502).json({ error: 'Impossible de récupérer le statut des générations' });
   }
 }
