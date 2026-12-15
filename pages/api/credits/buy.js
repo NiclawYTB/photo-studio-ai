@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
 import { resolveStripePack } from '../../../lib/stripePacks';
 
 const stripe = process.env.STRIPE_SECRET_KEY
@@ -12,6 +12,8 @@ export default async function handler(req, res) {
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'checkout', 5, 3600))) return;
 
   if (!supabaseAdmin || !stripe || !process.env.NEXT_PUBLIC_URL) {
     console.error('[stripe.checkout] Payment configuration incomplete');
