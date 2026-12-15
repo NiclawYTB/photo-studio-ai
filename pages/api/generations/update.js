@@ -22,7 +22,7 @@ export default async function handler(req, res) {
   const { prediction_id, image_url } = body;
   if (
     typeof prediction_id !== 'string' ||
-    !ID_PATTERN.test(prediction_id) ||
+    !apiValidation.isPredictionId(prediction_id) ||
     typeof image_url !== 'string' ||
     image_url.length > 2048
   ) {
