@@ -70,13 +70,15 @@ test('logger redacts credentials, payment data, personal data, URLs and image pa
     authorization: 'Bearer abc123',
     stripeKey: 'sk_live_secret',
     supabaseKey: 'sb_secret_abc',
+    arbitraryStripeKey: 'arbitrary-secret-value',
+    arbitraryServiceKey: 'another-sensitive-value',
     image_base64: 'private-image',
     email: 'person@example.com',
     note: 'Bearer abc123 and sk_live_secret person@example.com',
     nested: { password: 'pass', card_number: '4242 4242 4242 4242' },
     url: 'https://example.test/checkout?session_id=cs_secret&token=secret',
   }));
-  for (const secret of ['abc123', 'sk_live_secret', 'sb_secret_abc', 'private-image', 'person@example.com', '4242 4242 4242 4242', 'cs_secret']) {
+  for (const secret of ['abc123', 'sk_live_secret', 'sb_secret_abc', 'arbitrary-secret-value', 'another-sensitive-value', 'private-image', 'person@example.com', '4242 4242 4242 4242', 'cs_secret']) {
     assert.equal(output.includes(secret), false, secret);
   }
 });
