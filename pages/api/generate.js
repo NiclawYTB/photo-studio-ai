@@ -96,7 +96,7 @@ export default async function handler(req, res) {
     });
 
   if (insertError) {
-    console.error('[api/generate] Generation persistence failed:', insertError.message);
+    console.error('[api/generate] Generation persistence failed:', insertError.code || 'unknown database error');
     try {
       await replicate.predictions.cancel(prediction.id);
     } catch (cancelError) {
