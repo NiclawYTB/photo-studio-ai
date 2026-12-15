@@ -2,52 +2,7 @@ import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
 import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 import { buildPrompt } from '../../lib/promptOptions';
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const SELECTION_KEYS = new Set(['category', 'productType', 'background', 'support', 'lighting']);
-
-const replicate = process.env.REPLICATE_API_TOKEN
-  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
-  : null;
-
-export const config = {
-  api: { bodyParser: { sizeLimit: '15mb' } },
-};
-
-function validateImageDataUrl(value) {
-  if (typeof value !== 'string' || value.length > Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 128) {
-    return null;
-  }
-
-  const match = value.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/);
-  if (!match) return null;
-
-  const bytes = Buffer.from(match[1], 'base64');
-  if (
-    bytes.length < 4 ||
-    bytes.length > MAX_IMAGE_BYTES ||
-    bytes[0] !== 0xff ||
-    bytes[1] !== 0xd8 ||
-    bytes[2] !== 0xff ||
-    bytes[bytes.length - 2] !== 0xff ||
-    bytes[bytes.length - 1] !== 0xd9
-  ) {
-    return null;
-  }
-
-  return value;
-}
-
-function validateSelections(value) {
-  if (value === undefined) return {};
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  if (Object.keys(value).some((key) => !SELECTION_KEYS.has(key))) return null;
-
-  for (const [key, entry] of Object.entries(value)) {
-    if (entry !== null && (typeof entry !== 'string' || entry.length > 64)) return null;
-  }
-  return value;
-}
+import apiValidation from '../../lib/apiValidation.cjs';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -69,8 +24,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Propriétés de requête non autorisées' });
   }
 
-  const image = validateImageDataUrl(body.image);
-  const selections = validateSelections(body.selections);
+  const image = apiValidation.validateJpegDataUrl(body.image) ? body.image : null;
+  const selections = apiValidation.validateSelections(body.selections);
   if (!image) return res.status(400).json({ error: 'Image JPEG invalide ou trop volumineuse' });
   if (!selections) return res.status(400).json({ error: 'Sélections invalides' });
 
