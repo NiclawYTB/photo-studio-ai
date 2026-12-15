@@ -4,6 +4,14 @@ import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSe
 import { buildPrompt } from '../../lib/promptOptions';
 import apiValidation from '../../lib/apiValidation.cjs';
 
+const replicate = process.env.REPLICATE_API_TOKEN
+  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
+  : null;
+
+export const config = {
+  api: { bodyParser: { sizeLimit: '15mb' } },
+};
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
