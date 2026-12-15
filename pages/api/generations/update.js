@@ -1,37 +1,84 @@
+import Replicate from 'replicate';
 import { supabaseAdmin } from '../../../lib/supabase';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../../lib/apiSecurity';
+import apiValidation from '../../../lib/apiValidation.cjs';
 
-// POST /api/generations/update
-// Header: Authorization: Bearer <supabase_access_token>
-// Body: { prediction_id, image_url }
-// Appelé par /success.js quand le polling Replicate finit en succès.
-// On met à jour le row existant en vérifiant que c'est bien le user qui possède
-// cette génération (pas n'importe qui peut écraser n'importe quel row).
-//
-// ⚠️ NOTE : image_url est une URL Replicate qui EXPIRE au bout de quelques heures
-// à quelques jours. Pour une vraie galerie persistante, il faudra plus tard
-// re-uploader l'image vers Supabase Storage (ou S3/R2) et stocker ce lien-là.
+const replicate = process.env.REPLICATE_API_TOKEN
+  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
+  : null;
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
-  // Auth
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Authentification requise' });
+  const user = await requireUser(req, res);
+  if (!user) return;
 
-  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
+  if (!(await enforceRateLimit(res, user, 'generation_update', 30, 60))) return;
 
-  const { prediction_id, image_url } = req.body || {};
-  if (!prediction_id || !image_url) {
-    return res.status(400).json({ error: 'prediction_id et image_url requis' });
+  if (!supabaseAdmin || !replicate) {
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
-  // On contraint sur user_id pour éviter qu'un user écrase le row d'un autre.
-  const { error } = await supabaseAdmin
-    .from('generations')
-    .update({ image_url })
-    .eq('prediction_id', prediction_id)
-    .eq('user_id', user.id);
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'Corps de requête invalide' });
+  }
 
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
+  const { prediction_id, image_url } = body;
+  if (
+    typeof prediction_id !== 'string' ||
+    !apiValidation.isPredictionId(prediction_id) ||
+    typeof image_url !== 'string' ||
+    image_url.length > 2048
+  ) {
+    return res.status(400).json({ error: 'Données de génération invalides' });
+  }
+
+  if (!apiValidation.validateReplicateImageUrl(image_url)) {
+    return res.status(400).json({ error: 'URL image non autorisée' });
+  }
+
+  try {
+    const { data: ownedGeneration, error: ownershipError } = await supabaseAdmin
+      .from('generations')
+      .select('id')
+      .eq('prediction_id', prediction_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (ownershipError) {
+      console.error('[api/generations/update] Ownership lookup failed:', ownershipError.message);
+      return res.status(500).json({ error: 'Impossible de vérifier la génération' });
+    }
+    if (!ownedGeneration) {
+      return res.status(404).json({ error: 'Génération introuvable' });
+    }
+
+    const prediction = await replicate.predictions.get(prediction_id);
+    const outputs = Array.isArray(prediction.output) ? prediction.output : [prediction.output];
+    if (!outputs.includes(image_url)) {
+      return res.status(400).json({ error: 'Cette image ne correspond pas à la génération' });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('generations')
+      .update({ image_url })
+      .eq('prediction_id', prediction_id)
+      .eq('user_id', user.id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      console.error('[api/generations/update] Database update failed:', error.message);
+      return res.status(500).json({ error: 'Impossible de mettre à jour la génération' });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Génération introuvable' });
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    console.error('[api/generations/update] Unexpected error:', error?.message || 'unknown error');
+    return res.status(500).json({ error: 'Erreur interne' });
+  }
 }

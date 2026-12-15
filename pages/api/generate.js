@@ -1,76 +1,112 @@
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 import { buildPrompt } from '../../lib/promptOptions';
+import apiValidation from '../../lib/apiValidation.cjs';
 
-const replicate = new Replicate({ auth: process.env.REPLICATE_API_TOKEN });
+const replicate = process.env.REPLICATE_API_TOKEN
+  ? new Replicate({ auth: process.env.REPLICATE_API_TOKEN })
+  : null;
 
 export const config = {
   api: { bodyParser: { sizeLimit: '15mb' } },
 };
 
-// POST /api/generate
-// Header: Authorization: Bearer <supabase_access_token>
-// Body: { image: dataURL, selections: {...} }
-// 1. Vérifie l'auth
-// 2. Débit ATOMIQUE de 1 crédit (impossible de dépasser son solde, même en
-//    cas de requêtes simultanées — voir supabase_atomic.sql / decrement_credit)
-// 3. Lance Replicate. Si erreur → remboursement atomique.
-// 4. Insère un row dans `generations`
-// 5. Renvoie le prediction_id pour le polling client-side
+async function refundCredit(userId, context) {
+  try {
+    const { error } = await supabaseAdmin.rpc('add_credits', { uid: userId, amount: 1 });
+    if (error) {
+      console.error(`[api/generate] Credit refund failed (${context}):`, error.message);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error(`[api/generate] Credit refund exception (${context}):`, error?.message || 'unknown error');
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
 
-  // 1. Auth
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Authentification requise' });
+  const user = await requireUser(req, res);
+  if (!user) return;
 
-  const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
-  if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
+  if (!(await enforceRateLimit(res, user, 'generate', 10, 600))) return;
 
-  const { image, selections } = req.body || {};
-  if (!image) return res.status(400).json({ error: 'Image requise' });
-
-  // 2. Débit ATOMIQUE : -1 uniquement si credits >= 1, en une seule opération.
-  //    Renvoie le nouveau solde, ou null si crédits insuffisants.
-  const { data: newCredits, error: debitErr } = await supabaseAdmin
-    .rpc('decrement_credit', { uid: user.id });
-
-  if (debitErr) {
-    return res.status(500).json({ error: 'Impossible de débiter le crédit' });
-  }
-  if (newCredits === null || newCredits === undefined || newCredits < 0) {
-    return res.status(402).json({ error: 'Crédits insuffisants', credits: 0 });
+  if (!supabaseAdmin || !replicate) {
+    return res.status(503).json({ error: 'Service temporairement indisponible' });
   }
 
-  // 3. Construire le prompt côté serveur (jamais depuis le client)
-  const prompt = buildPrompt(selections || {});
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'Corps de requête invalide' });
+  }
+  if (Object.keys(body).some((key) => !['image', 'selections'].includes(key))) {
+    return res.status(400).json({ error: 'Propriétés de requête non autorisées' });
+  }
 
-  // 4. Lancer Replicate
+  const image = apiValidation.validateJpegDataUrl(body.image) ? body.image : null;
+  const selections = apiValidation.validateSelections(body.selections);
+  if (!image) return res.status(400).json({ error: 'Image JPEG invalide ou trop volumineuse' });
+  if (!selections) return res.status(400).json({ error: 'Sélections invalides' });
+
+  let newCredits;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('decrement_credit', { uid: user.id });
+    if (error) {
+      console.error('[api/generate] Credit debit failed:', error.message);
+      return res.status(500).json({ error: 'Impossible de vérifier les crédits' });
+    }
+    if (data === null || data === undefined || data < 0) {
+      return res.status(402).json({ error: 'Crédits insuffisants', credits: 0 });
+    }
+    newCredits = data;
+  } catch (error) {
+    console.error('[api/generate] Credit debit exception:', error?.message || 'unknown error');
+    return res.status(500).json({ error: 'Impossible de vérifier les crédits' });
+  }
+
   let prediction;
   try {
     prediction = await replicate.predictions.create({
       model: 'black-forest-labs/flux-kontext-pro',
       input: {
-        prompt,
+        prompt: buildPrompt(selections),
         input_image: image,
         output_format: 'jpg',
         output_quality: 90,
       },
     });
-  } catch (err) {
-    // Remboursement ATOMIQUE si Replicate plante
-    await supabaseAdmin.rpc('add_credits', { uid: user.id, amount: 1 });
-    return res.status(500).json({ error: `Replicate: ${err.message}` });
+  } catch (error) {
+    console.error('[api/generate] Replicate create failed:', error?.message || 'unknown error');
+    const refunded = await refundCredit(user.id, 'Replicate failure');
+    if (!refunded) {
+      return res.status(500).json({ error: 'Génération impossible. Contacte le support pour vérifier ton solde.' });
+    }
+    return res.status(502).json({ error: 'Le service de génération est temporairement indisponible' });
   }
 
-  // 5. Enregistrer la génération (image_url ajoutée plus tard via /api/generations/update)
-  await supabaseAdmin.from('generations').insert({
-    user_id: user.id,
-    prediction_id: prediction.id,
-    selections: selections || {},
-  });
+  const { error: insertError } = await supabaseAdmin
+    .from('generations')
+    .insert({
+      user_id: user.id,
+      prediction_id: prediction.id,
+      selections,
+    });
 
-  res.json({
+  if (insertError) {
+    console.error('[api/generate] Generation persistence failed:', insertError.message);
+    try {
+      await replicate.predictions.cancel(prediction.id);
+    } catch (cancelError) {
+      console.error('[api/generate] Prediction cancellation failed:', cancelError?.message || 'unknown error');
+    }
+    await refundCredit(user.id, 'generation persistence failure');
+    return res.status(500).json({ error: 'Impossible d’enregistrer la génération' });
+  }
+
+  return res.status(200).json({
     prediction: { id: prediction.id, status: prediction.status },
     credits: newCredits,
   });
