@@ -54,4 +54,4 @@ async function handler(req, res) {
 }
 
 
-export default withApiHandler(handler, { route: '/api/profile.js' });
+export default withApiHandler(handler, { route: '/api/profile' });
