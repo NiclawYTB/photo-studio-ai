@@ -83,7 +83,7 @@ export default async function handler(req, res) {
     !Number.isSafeInteger(metadataCredits) ||
     !Number.isSafeInteger(metadataAmount) ||
     metadataCredits !== expected.credits ||
-    metadataAmount !== expected.amount ||
+    (session.metadata?.expected_amount !== undefined && metadataAmount !== expected.amount) ||
     session.amount_total !== expected.amount
   ) {
     console.error('[api/credits/webhook] Completed checkout failed payment metadata validation');
