@@ -3,7 +3,7 @@
 -- the existing Supabase schema matches the columns required by this migration.
 begin;
 
-do $
+do $pr2$
 declare v_type text;
 begin
   select data_type into v_type from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='id';
@@ -20,7 +20,7 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='generations' and column_name='image_url') then raise exception 'PR2 schema check failed: generations.image_url is missing'; end if;
   if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='generations' and column_name='created_at') then raise exception 'PR2 schema check failed: generations.created_at is missing'; end if;
 end;
-$;
+$pr2$;
 
 alter table public.generations
   add column if not exists status text not null default 'processing',
@@ -28,7 +28,7 @@ alter table public.generations
   add column if not exists finished_at timestamptz,
   add column if not exists error_code text;
 
-do $
+do $pr2$
 begin
   if not exists (select 1 from pg_constraint where conname = 'generations_pr2_status_check') then
     alter table public.generations add constraint generations_pr2_status_check check (status in ('pending','processing','succeeded','failed','refunded'));
@@ -37,7 +37,7 @@ begin
     alter table public.generations add constraint generations_pr2_billing_status_check check (billing_status in ('not_charged','charged','refund_pending','refunded'));
   end if;
 end;
-$;
+$pr2$;
 
 create table if not exists public.credit_transactions (
   id uuid primary key default gen_random_uuid(),
