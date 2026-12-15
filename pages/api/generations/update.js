@@ -24,6 +24,10 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Corps de requête invalide' });
   }
 
+  if (Object.keys(body).some((key) => !['prediction_id', 'image_url'].includes(key))) {
+    return res.status(400).json({ error: 'Propriétés de requête non autorisées' });
+  }
+
   const { prediction_id, image_url } = body;
   if (
     typeof prediction_id !== 'string' ||
