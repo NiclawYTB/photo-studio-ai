@@ -43,14 +43,14 @@ async function handler(req, res) {
       .maybeSingle();
 
     if (error) {
-      logger.error('[api/profile] Profile update failed:', error.message);
+      logger.error('[api/profile] Profile update failed:', error);
       return res.status(500).json({ error: 'Impossible de mettre à jour le profil' });
     }
     if (!data) return res.status(404).json({ error: 'Profil introuvable' });
 
     return res.status(200).json({ ok: true, full_name: fullName });
   } catch (error) {
-    logger.error('[api/profile] Unexpected error:', error?.message || 'unknown error');
+    logger.error('[api/profile] Unexpected error:', error);
     return res.status(500).json({ error: 'Erreur interne' });
   }
 }
