@@ -59,7 +59,7 @@ No `AGENTS.md`, SQL migration, database schema, test suite, lockfile, or `.env.e
 - Validate SQL migration execution and concurrent behavior against a Supabase staging project.
 - Confirm Replicate output URLs use the expected `replicate.delivery` hostname for the deployed model/account.
 - Add startup-time environment validation and verify secret exposure against deployment settings.
-- Latest GitHub Actions run on `eb61f996a9bc08f59c76cb712207f351294c4bcb`: `npm test` 19/19, `npm audit --omit=dev` 0 vulnerabilities, and `npm run build` succeeded. CI uses placeholder Supabase configuration and does not prove live service connectivity. The project is JavaScript-only and has no typecheck script or separately configured linter. The Next.js build itself performs lint/type validity checks when configured.
+- Successful GitHub Actions verification snapshot on `eb61f996a9bc08f59c76cb712207f351294c4bcb`: `npm test` 19/19, `npm audit --omit=dev` 0 vulnerabilities, and `npm run build` succeeded. CI uses placeholder Supabase configuration and does not prove live service connectivity. The project is JavaScript-only and has no typecheck script or separately configured linter. The Next.js build itself performs lint/type validity checks when configured.
 
 ## Verification status
 
