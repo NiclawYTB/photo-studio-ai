@@ -1,6 +1,6 @@
 import Replicate from 'replicate';
 import { supabaseAdmin } from '../../lib/supabase';
-import { methodNotAllowed, requireUser } from '../../lib/apiSecurity';
+import { enforceRateLimit, methodNotAllowed, requireUser } from '../../lib/apiSecurity';
 import { buildPrompt } from '../../lib/promptOptions';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -54,6 +54,8 @@ export default async function handler(req, res) {
 
   const user = await requireUser(req, res);
   if (!user) return;
+
+  if (!(await enforceRateLimit(res, user, 'generate', 5, 600))) return;
 
   if (!supabaseAdmin || !replicate) {
     return res.status(503).json({ error: 'Service temporairement indisponible' });
