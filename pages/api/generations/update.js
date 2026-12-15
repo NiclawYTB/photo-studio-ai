@@ -1,37 +1,34 @@
 import { supabaseAdmin } from '../../../lib/supabase';
 
-// POST /api/generations/update
-// Header: Authorization: Bearer <supabase_access_token>
-// Body: { prediction_id, image_url }
-// Appelé par /success.js quand le polling Replicate finit en succès.
-// On met à jour le row existant en vérifiant que c'est bien le user qui possède
-// cette génération (pas n'importe qui peut écraser n'importe quel row).
-//
-// ⚠️ NOTE : image_url est une URL Replicate qui EXPIRE au bout de quelques heures
-// à quelques jours. Pour une vraie galerie persistante, il faudra plus tard
-// re-uploader l'image vers Supabase Storage (ou S3/R2) et stocker ce lien-là.
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Service indisponible' });
 
-  // Auth
-  const token = req.headers.authorization?.replace('Bearer ', '');
+  const token = req.headers.authorization?.replace(/^Bearer\s+/, '');
   if (!token) return res.status(401).json({ error: 'Authentification requise' });
 
   const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
   if (authErr || !user) return res.status(401).json({ error: 'Token invalide' });
 
   const { prediction_id, image_url } = req.body || {};
-  if (!prediction_id || !image_url) {
+  if (typeof prediction_id !== 'string' || !prediction_id ||
+      typeof image_url !== 'string' || !image_url) {
     return res.status(400).json({ error: 'prediction_id et image_url requis' });
   }
 
-  // On contraint sur user_id pour éviter qu'un user écrase le row d'un autre.
-  const { error } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('generations')
-    .update({ image_url })
+    .update({ image_url, status: 'succeeded', finished_at: new Date().toISOString() })
     .eq('prediction_id', prediction_id)
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .neq('status', 'refunded')
+    .select('id');
 
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
+  if (error) {
+    console.error('Generation completion update failed', { code: error.code });
+    return res.status(503).json({ error: 'Impossible de finaliser la génération' });
+  }
+  if (!data?.length) return res.status(404).json({ error: 'Génération introuvable' });
+
+  return res.status(200).json({ ok: true });
 }

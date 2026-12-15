@@ -56,7 +56,31 @@ export default function Success() {
           } catch (_) { /* ignore */ }
           return;
         }
-        if (pred.status === 'failed') throw new Error('La génération a échoué.');
+        if (pred.status === 'failed' || pred.status === 'canceled') {
+          let failureMessage = 'La génération a échoué. Le remboursement doit encore être vérifié.';
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session) {
+              const refundRes = await fetch('/api/generations/fail', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${session.access_token}`,
+                },
+                body: JSON.stringify({ prediction_id: predId }),
+              });
+              const refundData = await refundRes.json();
+              if (refundRes.ok && refundData.refunded) {
+                failureMessage = 'La génération a échoué. Ton crédit a été restitué.';
+              } else {
+                failureMessage = refundData.error || failureMessage;
+              }
+            }
+          } catch (_) {
+            // Keep the reservation intact if the server cannot confirm the refund.
+          }
+          throw new Error(failureMessage);
+        }
         if (attempts < 40) setTimeout(poll, 3000);
         else throw new Error("Timeout — l'image prend trop de temps.");
       } catch (err) {
